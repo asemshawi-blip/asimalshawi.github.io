@@ -706,7 +706,7 @@ const RPCSS=`
 .rpg .uc .mt b{color:#52667b;font-weight:600}
 .rpg .uc p{margin:0;white-space:pre-wrap;overflow-wrap:normal;font-size:13px;line-height:1.95;color:#182b3d}
 .rpg .uc .at{margin-top:5px;font-size:11px;color:#647589}
-.rpg .pr{display:flex;gap:14px;margin-bottom:14px}
+.rpg .pr{display:flex;align-items:flex-start;gap:14px;margin-bottom:14px}
 .rpg .pr.l3{gap:12px}
 .rpg .pf{flex:1;width:0;border:1px solid #e3e9ef;border-radius:10px;overflow:hidden;background:#eef1f5}.rpg .pf .pc{background:#fff}
 .rpg .pf img{display:block;width:auto;max-width:100%;height:auto;margin:0 auto}
@@ -763,7 +763,7 @@ const RPCSS=`
 .rpg.rcv .cf{position:absolute;bottom:0;right:0;left:0;height:46px;display:flex;align-items:center;justify-content:center;gap:14px;font-size:11px;color:#8996a5;border-top:1px solid #eef1f5}
 `;
 const RPNF={weekday:"long",day:"numeric",month:"long",year:"numeric"};
-const LAY={1:{W:1400,H:864,cap:150,n:1},2:{W:1050,H:788,cap:110,n:2},3:{W:700,H:525,cap:60,n:3}};
+const LAY={1:{W:1400,H:864,cap:600,n:1},2:{W:1050,H:788,cap:400,n:2},3:{W:700,H:525,cap:200,n:3}};
 const isReno=p=>!!p&&p.ptype==="reno";
 const rpStatus=e=>e.resolved===true?["ok","تم الحل"]:e.resolved===false?["op","مفتوح"]:["un","مسجّل"];
 const rpRef=p=>"RPT-"+iso(new Date()).replace(/-/g,"")+"-"+String(p.id||"").replace(/-/g,"").slice(0,4).toUpperCase();
