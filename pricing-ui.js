@@ -33,16 +33,29 @@ function shell(){
  <div class="prRowActs" style="margin-top:10px"><button class="btn" onclick="prSave()">💾 حفظ</button><button class="btn alt" onclick="prCsv()">⬇ Excel/CSV</button><button class="btn alt" onclick="prCustomLine()">+ بند يدوي</button></div>
  <details class="prSaved"><summary>التسعيرات المحفوظة (<span id="prSN">0</span>)</summary><div id="prSaved"></div></details></section></div></div>`;
  document.body.appendChild(r);r.addEventListener("click",e=>{if(e.target===r)prClose()});
- const cs={};PR.cat.forEach(x=>cs[x.category]=(cs[x.category]||0)+1);
- $p("prC").innerHTML=`<option value="">كل التصنيفات (${PR.cat.length})</option>`+Object.keys(cs).sort().map(k=>`<option value="${E(k)}">${E(k)} (${cs[k]})</option>`).join("");
+ const cs={};PR.G.forEach(x=>cs[x.category]=(cs[x.category]||0)+1);
+ $p("prC").innerHTML=`<option value="">كل التصنيفات (${PR.G.length})</option>`+Object.keys(cs).sort().map(k=>`<option value="${E(k)}">${E(k)} (${cs[k]})</option>`).join("");
  meta();list();quote();saved()}
 function meta(){const m=PR.m;$p("mT").value=m.title;$p("mB").value=m.branch;$p("mO").value=m.oh;$p("mP").value=m.pf;$p("mS").value=m.steel;$p("mV").value=m.vat}
+function grp(){PR.G=[];PR.sel=PR.sel||{};const m=new Map();
+ PR.cat.forEach(x=>{const p=x.name.split(" – ");
+  if(/^R26-.+-\d+$/.test(x.code)&&p.length>1&&p[1].includes("، كمية")){const k=x.category+"|"+p[0];let g=m.get(k);
+   if(!g){g={g:1,key:k,name:p[0],category:x.category,unit:x.unit,v:[]};m.set(k,g);PR.G.push(g)}
+   const s=p.slice(1).join(" – ").split("، كمية");g.v.push({x,lv:s[0].trim(),qt:"كمية"+s[1]})}
+  else PR.G.push(x)})}
+function cur(g){const lvs=[...new Set(g.v.map(v=>v.lv))],qts=[...new Set(g.v.map(v=>v.qt))],s=PR.sel[g.key]||{};
+ const lv=s.lv||(lvs.includes("متوسط")?"متوسط":lvs[0]),qt=s.qt||qts.find(q=>q.includes("متوسطة"))||qts[0];
+ return{lvs,qts,lv,qt,v:g.v.find(v=>v.lv===lv&&v.qt===qt)||g.v.find(v=>v.lv===lv)||g.v[0]}}
 function list(){const q=nz(PR.q).split(/\s+/).filter(Boolean);
- const a=PR.cat.filter(x=>(!PR.c||x.category===PR.c)&&q.every(w=>nz(x.code+" "+x.category+" "+x.name+" "+x.spec).includes(w)));
+ const a=PR.G.map((x,i)=>[x,i]).filter(([x])=>(!PR.c||x.category===PR.c)&&q.every(w=>nz(x.g?x.name+" "+x.category+" "+x.v.map(v=>v.lv).join(" "):x.code+" "+x.category+" "+x.name+" "+x.spec).includes(w)));
  $p("prCnt").textContent="— "+a.length+" بند";
- $p("prList").innerHTML=a.slice(0,PR.lim).map(x=>{const old=age(x.checked_at)>120;
-  return `<button class="prPick" onclick="prAdd('${E(x.code)}')"><b>${E(x.name)}</b><span>${E(x.category)} · ${E(x.unit)} · ${E(x.code)}</span>
-  <small>${f(x.market_low)} / <b>${f(x.market_fair)}</b> / ${f(x.market_high)} ر.س${old?' <span class="prBadge h">قديم +120 يوم</span>':""}${+x.market_fair?"":' <span class="prBadge">بلا سعر</span>'}</small></button>`}).join("")
+ const bd=x=>(age(x.checked_at)>120?' <span class="prBadge h">قديم +120 يوم</span>':"")+(+x.market_fair?"":' <span class="prBadge">بلا سعر</span>');
+ $p("prList").innerHTML=a.slice(0,PR.lim).map(([x,i])=>{
+  if(!x.g)return `<button class="prPick" onclick="prAdd('${E(x.code)}')"><b>${E(x.name)}</b><span>${E(x.category)} · ${E(x.unit)} · ${E(x.code)}</span><small>${f(x.market_low)} / <b>${f(x.market_fair)}</b> / ${f(x.market_high)} ر.س${bd(x)}</small></button>`;
+  const c=cur(x),y=c.v.x,o=(a,s)=>a.map(t=>`<option${t===s?" selected":""}>${E(t)}</option>`).join("");
+  return `<div class="prPick" style="cursor:default"><b>${E(x.name)}</b><span>${E(x.category)} · ${E(x.unit)} · ${x.v.length} خيار مجمّع</span>
+  <div class="prDims"><label>المستوى / الحالة<select onchange="prSel(${i},'lv',this.value)">${o(c.lvs,c.v.lv)}</select></label><label>حجم الكمية<select onchange="prSel(${i},'qt',this.value)">${o(c.qts,c.v.qt)}</select></label></div>
+  <small>${f(y.market_low)} / <b>${f(y.market_fair)}</b> / ${f(y.market_high)} ر.س / ${E(y.unit)}${bd(y)}</small><button class="btn" style="margin-top:4px" onclick="prAdd('${E(y.code)}')">+ أضف للتسعيرة</button></div>`}).join("")
   +(a.length>PR.lim?`<button class="prPick" onclick="prMore()" style="text-align:center">عرض المزيد (${a.length-PR.lim})</button>`:"")||'<div class="note">لا نتائج</div>'}
 function quote(){const L=PR.lines;let h=L.length?"":'<div class="note">اختر بنودًا من الكتالوج.</div>';
  L.forEach((l,i)=>{const u=unit(l),n=qty(l),ud=l.unit,dm=(ud==="م²"?"LW":ud==="م³"?"LWD":ud==="م.ط"?"L":"");
@@ -60,9 +73,10 @@ function quote(){const L=PR.lines;let h=L.length?"":'<div class="note">اختر 
 function saved(){$p("prSN").textContent=PR.saved.length;$p("prSaved").innerHTML=PR.saved.map(q=>`<div class="prRowActs" style="margin:4px 0;align-items:center"><span style="flex:3">${E(q.title)} <small>${E(q.branch)}</small></span><button class="btn alt" onclick="prOpenQ('${q.id}')">فتح</button><button class="btn alt" onclick="prDelQ('${q.id}')">حذف</button></div>`).join("")||'<small>لا يوجد</small>'}
 
 const W=window;
-W.openPricing=async function(){if(S.role!=="owner")return;try{await Promise.all([loadCat(),loadSaved()]);shell()}catch(e){alert("تعذر تحميل التسعير: "+(e.message||e)+"\nتأكد من تشغيل pricing.sql في Supabase.")}};
+W.openPricing=async function(){if(S.role!=="owner")return;try{await Promise.all([loadCat(),loadSaved()]);grp();shell()}catch(e){alert("تعذر تحميل التسعير: "+(e.message||e)+"\nتأكد من تشغيل pricing.sql في Supabase.")}};
 W.prClose=()=>{const r=$p("prRoot");if(r)r.remove()};
 W.prSearch=v=>{PR.q=v;PR.lim=40;list()};W.prCat=v=>{PR.c=v;PR.lim=40;list()};W.prMore=()=>{PR.lim+=60;list()};
+W.prSel=(i,k,v)=>{const g=PR.G[i];PR.sel[g.key]={...(PR.sel[g.key]||{}),[k]:v};if(k==="lv"){const c=cur(g);if(!g.v.some(x=>x.lv===v&&x.qt===c.qt))delete PR.sel[g.key].qt}list()};
 W.prM=(k,v)=>{PR.m[k]=v;quote()};
 W.prNew=()=>{if(PR.lines.length&&!confirm("بدء تسعيرة جديدة؟ التغييرات غير المحفوظة ستضيع."))return;PR.lines=[];PR.qid=null;PR.m={...PR.m,title:"تسعيرة جديدة",branch:""};meta();quote()};
 W.prAdd=code=>{const x=PR.cat.find(y=>y.code===code);if(!x)return;const ex=PR.lines.find(l=>l.code===code);if(ex){ex.q=(+ex.q||0)+1;return quote()}
@@ -83,7 +97,7 @@ W.prDelQ=async function(id){if(!confirm("حذف هذه التسعيرة نهائ
 W.prBulk=async function(){const p=+$p("prPct").value;if(!PR.c)return alert("اختر تصنيفًا أولًا");if(!p)return alert("اكتب النسبة");
  const a=PR.cat.filter(x=>x.category===PR.c);if(!confirm(`تعديل ${a.length} بند في «${PR.c}» بنسبة ${p}% ؟`))return;const k=1+p/100,r2=v=>Math.round(v*k*100)/100,d=new Date().toISOString().slice(0,10);
  try{for(let i=0;i<a.length;i+=20)await Promise.all(a.slice(i,i+20).map(x=>sb.from("price_catalog").update({material_cost:r2(x.material_cost),labor_cost:r2(x.labor_cost),equipment_cost:r2(x.equipment_cost),market_low:r2(x.market_low),market_fair:r2(x.market_fair),market_high:r2(x.market_high),checked_at:d}).eq("code",x.code).then(r=>{if(r.error)throw r.error})));
- await loadCat();list();alert("تم التحديث ✓")}catch(e){alert("تعذر التحديث: "+(e.message||e))}};
+ await loadCat();grp();list();alert("تم التحديث ✓")}catch(e){alert("تعذر التحديث: "+(e.message||e))}};
 W.prCsv=function(){if(!PR.lines.length)return;const t=tot("market_fair");
  const rows=[["الكود","التصنيف","البند","الوحدة","الكمية","سعر الوحدة","الإجمالي","المصدر"]].concat(PR.lines.map(l=>[l.code||"",l.category,l.name,l.unit,qty(l),unit(l),unit(l)*qty(l),l.source||""]),[[],["","","","","","المجموع",t.s],["","","","","","مصاريف عامة",t.oh],["","","","","","ربح",t.pf],["","","","","","ضريبة",t.vat],["","","","","","الإجمالي النهائي",t.t]]);
  const csv="\ufeff"+rows.map(r=>r.map(c=>`"${String(c==null?"":c).replace(/"/g,'""')}"`).join(",")).join("\r\n");
