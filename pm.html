@@ -2053,7 +2053,7 @@ function qxRound(r,k,id,old){
   const cards=O.map(o=>{const u=S.urls[o.file_path],pk=r.picked===o.id;
     return `<div style="border:1px solid ${pk?"#16a34a":"var(--line)"};border-radius:12px;padding:10px;margin:8px 0;${pk?"background:#f0fdf4":""}"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${esc(o.supplier)}</b><b>${money(o.amount)} ر.س</b></div>${min!=null&&+o.amount===min?'<span class="mqs approved">أقل سعر</span> ':""}${pk?'<span class="mqs approved">✅ المعتمد</span>':""}${o.note?`<div class="lbl">${esc(o.note)}</div>`:""}<div class="acts">${u?`<a class="btn alt" href="${u}" target="_blank" rel="noopener">📄 ${esc(o.file_name||"فتح العرض")}</a>`:'<span class="lbl">تعذر فتح الملف</span>'}${ed&&r.status==="draft"?`<button class="sm del" onclick="qxDelOffer('${k}','${id}','${o.id}')">حذف</button>`:""}</div></div>`}).join("");
   let h=`<div style="margin:8px 0"><span class="mqs ${b[1]}">${b[0]}</span> <span class="lbl">${dfmt(r.created_at)}${r.created_by_name?" · "+esc(r.created_by_name):""}</span></div>${cards||'<div class="lbl">لا توجد عروض في هذه الجولة بعد.</div>'}`;
-  if(r.status==="draft"&&ed&&!old)h+=qxForm(k,id)+(O.length?`<button class="btn big" style="background:#db2777;margin-top:8px" onclick="qxSend('${k}','${id}','${r.id}')">📨 إرسال ${O.length} ${O.length===1?"عرض":"عروض"} للإدارة</button>`:"");
+  if(r.status==="draft"&&ed&&!old)h+=qxForm(k,id)+(O.length?`<button class="btn big" style="background:#db2777;margin-top:8px" onclick="qxSend('${k}','${id}','${r.id}')">📨 إرسال ${O.length} ${O.length===1?"عرض":"عروض"} للإدارة</button>`:"")+`<button class="btn danger" style="margin-top:8px" onclick="qxDelRound('${k}','${id}','${r.id}')">🗑 حذف جولة المسودة</button>`;
   if(r.status==="sent"){
     h+=`<div class="mwait" style="background:#fdf2f8;border-color:#db2777;color:#9d174d">📨 بانتظار قرار الإدارة</div>`;
     if(ed&&!old)h+=`<div class="link">${esc(qxLink(r))}</div><div class="acts"><button class="btn" onclick="qxShare('${k}','${id}','${r.id}')">📤 مشاركة الرابط</button><a class="wa" href="${wa("",qxText(k,id,r))}" target="_blank" rel="noopener">واتساب</a><button class="btn alt" onclick="qxWithdraw('${k}','${id}','${r.id}')">↩ سحب من الإدارة</button></div>`;
@@ -2087,6 +2087,24 @@ async function qxDelOffer(k,id,oid){if(!confirm("حذف هذا العرض؟"))re
   if(o&&o.file_path){try{await sb.storage.from("media").remove([o.file_path])}catch(_){}}
   await qxLoad(k,id,true);
 })}
+async function qxDelRound(k,id,rid){
+  if(!qxEd())return;
+  const r=qxRound1(k,id,rid);if(!r||r.status!=="draft")return;
+  if(!confirm("حذف جولة المسودة وكل عروضها نهائياً؟ لا يمكن التراجع."))return;
+  await mOnce(async()=>{
+    const paths=(r.quote_offers||[]).map(o=>o.file_path).filter(Boolean);
+    let {data,error}=await sb.from("quote_rounds").delete().eq("id",rid).eq("status","draft").select("id");
+    if(error&&error.code==="23503"){
+      const child=await sb.from("quote_offers").delete().eq("round_id",rid);
+      if(child.error)return mErr(child.error);
+      ({data,error}=await sb.from("quote_rounds").delete().eq("id",rid).eq("status","draft").select("id"));
+    }
+    if(error)return mErr(error);
+    if(!data||!data.length)return alert("لم تُحذف الجولة. تأكد أنها ما زالت مسودة وأن صلاحية حذف جولات العروض مفعّلة في قاعدة البيانات.");
+    if(paths.length){const {error:se}=await sb.storage.from("media").remove(paths);if(se)console.warn("تعذر حذف بعض ملفات عروض الأسعار",se)}
+    await qxLoad(k,id,true);mToast("حُذفت جولة المسودة وعروضها");
+  });
+}
 async function qxSend(k,id,rid){await mOnce(async()=>{
   const r=qxRound1(k,id,rid);if(!r)return;const n=(r.quote_offers||[]).length;
   if(!n)return alert("أضف عرضاً واحداً على الأقل");
