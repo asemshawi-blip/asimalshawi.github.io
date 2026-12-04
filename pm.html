@@ -708,15 +708,15 @@ const RPCSS=`
 .rpg .uc .at{margin-top:5px;font-size:11px;color:#647589}
 .rpg .pr{display:flex;align-items:flex-start;gap:14px;margin-bottom:14px}
 .rpg .pr.l3{gap:12px}
-.rpg .pf{flex:1;width:0;border:1px solid #e3e9ef;border-radius:10px;overflow:hidden;background:#fff}.rpg .pf .pc{background:#fff}
-.rpg .pf img{display:block;width:auto;max-width:100%;height:auto;margin:0 auto}.rpg .pf.l1 img{max-height:430px}.rpg .pf.l2 img{max-height:380px}.rpg .pf.l3 img{max-height:230px}
-
+.rpg .pf{flex:1;width:0;border:1px solid #e3e9ef;border-radius:10px;overflow:hidden;background:#eef1f5}.rpg .pf .pc{background:#fff}
+.rpg .pf img{display:block;width:100%;height:220px;object-fit:contain;background:#eef1f5;margin:0 auto}
+.rpg .pf.l1 img{height:420px}.rpg .pf.l2 img{height:300px}.rpg .pf.l3 img{height:190px}
 .rpg .pf .pc{padding:8px 11px 9px;font-size:11.5px;line-height:1.7;min-height:52px}
 .rpg .pf.l3 .pc{padding:6px 8px 7px;font-size:10.5px;min-height:46px}
 .rpg .pp{border:1px solid #e3e9ef;border-radius:12px;overflow:hidden;margin-bottom:14px;background:#fff}.rpg .pp .pw{display:flex}
-.rpg .pp .ps{flex:1;width:0;background:#fff;text-align:center;padding-bottom:6px}.rpg .pp .ps+.ps{border-right:1px solid #e3e9ef}
+.rpg .pp .ps{flex:1;width:0;background:#eef1f5;text-align:center;padding-bottom:6px}.rpg .pp .ps+.ps{border-right:1px solid #e3e9ef}
 .rpg .pp .pl{color:#fff;font-weight:700;font-size:12px;padding:3px 0;margin-bottom:6px}
-.rpg .pp img{display:block;width:auto;max-width:100%;max-height:380px;height:auto;margin:0 auto}
+.rpg .pp img{display:block;width:100%;height:230px;object-fit:contain;background:#eef1f5;margin:0 auto}
 .rpg .pp small{display:block;color:#647589;font-size:10.5px;margin-top:5px}
 .rpg .pp .pq{padding:8px 12px;font-size:11.5px;line-height:1.8;background:#fff;border-top:1px solid #e3e9ef}
 .rpg .pf.l1 .pc{min-height:0;font-size:12.5px}
@@ -752,7 +752,7 @@ const RPCSS=`
 .rpg.rcv .pe small{display:block;color:#8996a5;font-size:11px}
 .rpg.rcv .pe b{display:block;color:#102944;font-size:14.5px;font-weight:700;line-height:1.5}
 .rpg.rcv .im{margin:22px 46px 0;height:600px;border-radius:14px;overflow:hidden;border:1px solid #e3e9ef;background:#eef1f5}
-.rpg.rcv .im img{display:block;width:100%;height:100%;object-fit:cover}
+.rpg.rcv .im img{display:block;width:100%;height:100%;object-fit:contain}
 .rpg.rcv .qs{margin:22px 46px 0;height:500px;border-radius:14px;border:1px solid #e3e9ef;background:#f6f9fc;padding:30px 34px}
 .rpg.rcv .qs .big{font-size:78px;font-weight:800;color:#102944;line-height:1.1}
 .rpg.rcv .qs .tr{height:14px;border-radius:8px;background:#e3e9ef;overflow:hidden;margin:12px 0 22px}
@@ -982,10 +982,9 @@ async function rpPrep(url,mode,L){
        إن خرجت اللوحة رمادية (حد ذاكرة canvas في الآيباد/الآيفون) نعيد الرسم بمقاس أصغر بدل أن تدخل صورة فارغة التقرير */
     for(const f of [1,.6,.35]){
       const ms=Math.min(1,Math.max(L.W,L.H)/Math.max(nw,nh))*f;
-      const W=cv?Math.round(1404*f):Math.max(1,Math.round(nw*ms)),H=cv?Math.round(1200*f):Math.max(1,Math.round(nh*ms)),c=document.createElement("canvas");c.width=W;c.height=H;
-      const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,W,H);
-      /* الصور العادية: كاملة بنسبتها بلا قص ولا حواف (الإطار يتكيّف معها). الغلاف فقط يملأ إطاره الثابت */
-      const s=cv?Math.max(W/nw,H/nh):W/nw,w=nw*s,h=nh*s;
+      const W=cv?Math.round(1428*f):Math.max(1,Math.round(nw*ms)),H=cv?Math.round(1187*f):Math.max(1,Math.round(nh*ms)),c=document.createElement("canvas");c.width=W;c.height=H;
+      const x=c.getContext("2d");x.fillStyle="#eef1f5";x.fillRect(0,0,W,H);
+      const s=cv?Math.min(W/nw,H/nh):W/nw,w=nw*s,h=nh*s;
       x.drawImage(img,(W-w)/2,(H-h)/2,w,h);
       const ok=!rpBlank(c),out=ok?c.toDataURL("image/jpeg",.84):"";c.width=c.height=0;
       if(ok&&out.length>1000)return out;
@@ -1153,7 +1152,7 @@ function rpPages(p,cfg,d,root){
   const picRows=arr=>{const rows=[];for(let i=0;i<arr.length;i+=LC.n){let h="";for(let j=0;j<LC.n;j++){const e=arr[i+j];h+=e?picCard(e,++pn):'<div class="pf" style="visibility:hidden;border:0"></div>'}rows.push('<div class="pr l'+LY+'">'+h+'</div>')}return rows};
   if(cfg.ba&&d.pairs&&d.pairs.length){fresh();put('<div>'+sec("مقارنة الصور")+'<div class="st">'+d.pairs.length+' مقارنة</div></div>');mark();d.pairs.forEach(pr=>put(pairCard(pr)))}
   const allPics=[...(d.pics||[])].filter(e=>!pairIds.has(String(e.id))).sort(pgmCmpP);
-  if(allPics.length){/* تعبئة تلقائية: الصفوف تتدفق على الصفحات وتنتقل لصفحة جديدة فقط عند الامتلاء */fresh();put('<div>'+sec("صور الفترة المحددة")+'<div class="st">'+allPics.length+' صورة</div></div>');mark();picRows(allPics).forEach(put)}
+  if(allPics.length){const perPage=LY==="3"?6:LY==="2"?2:1;for(let offset=0;offset<allPics.length;offset+=perPage){fresh();const chunk=allPics.slice(offset,offset+perPage);if(offset===0){put('<div>'+sec("صور الفترة المحددة")+'<div class="st">'+allPics.length+' صورة</div></div>');mark()}picRows(chunk).forEach(put)}}
   else put('<div class="em">لا توجد صور مسجلة في الفترة المحددة.</div>');
   /* الفهرس */
   tocEl.innerHTML=marks.filter(m=>m[2]).map(m=>`<span><b>${m[0]}.</b> ${m[1].split(" ").map(w=>`<b><u>${w}</u></b>`).join("")}<em>ص ${m[2]}</em></span>`).join("");
@@ -2164,7 +2163,7 @@ function mPdfTextChunks(value,max=650){
   if(rest)out.push(rest);return out;
 }
 /* ---------- تقرير PDF متعدد الصفحات ---------- */
-const MRCSS=`.rpg .pf.m3 .tg{font-size:11px;padding:3px 11px}.rpg .pf .tg{display:block}.rpg .mh2{font-size:12px;color:#647589;margin:0 0 8px}.rpg .team{margin-bottom:12px}.rpg .gh{margin-bottom:12px}`;
+const MRCSS=`.rpg .pf.m2 img{max-height:620px}.rpg .pf.m3 img{max-height:430px}.rpg .pf.m3 .tg{font-size:11px;padding:3px 11px}.rpg .pf .tg{display:block}.rpg .mh2{font-size:12px;color:#647589;margin:0 0 8px}.rpg .team{margin-bottom:12px}.rpg .gh{margin-bottom:12px}`;
 async function mPdf(id){
   if(!mAdm())return;
   const t=mT(id);if(!t)return;
@@ -2182,8 +2181,12 @@ async function mPdf(id){
     const prs=imgs.filter(e=>e.ref_id&&byId.get(String(e.ref_id))&&String(e.ref_id)!==String(e.id)).map(a=>({a,b:byId.get(String(a.ref_id))})),pid=new Set(prs.flatMap(x=>[String(x.a.id),String(x.b.id)]));
     const pics=[...new Set([...bef,...aft,...mid.flatMap(x=>x[1]),...prs.flatMap(x=>[x.a,x.b])])];
     if(pics.length){
-      const {data}=await sb.storage.from("media").createSignedUrls([...new Set(pics.map(e=>e.file_path))],3600);
-      const um={};(data||[]).forEach(d=>{if(d.signedUrl)um[d.path]=d.signedUrl});
+      const paths=[...new Set(pics.map(e=>e.file_path))],um={};
+      for(let o=0;o<paths.length;o+=100){
+        const {data,error}=await sb.storage.from("media").createSignedUrls(paths.slice(o,o+100),3600);
+        if(error)throw error;
+        (data||[]).forEach(d=>{if(d.signedUrl)um[d.path]=d.signedUrl});
+      }
       let miss=0;
       for(const e of pics){
         if(!um[e.file_path]){miss++;continue}
