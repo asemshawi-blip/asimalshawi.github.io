@@ -984,14 +984,8 @@ async function rpPrep(url,mode,L){
       const ms=Math.min(1,Math.max(L.W,L.H)/Math.max(nw,nh))*f;
       const W=Math.round((cv?1404:L.W)*f),H=Math.round((cv?1200:L.H)*f),c=document.createElement("canvas");c.width=W;c.height=H;
       const x=c.getContext("2d");x.fillStyle="#eef1f5";x.fillRect(0,0,W,H);
-      /* خلفية: نسخة مصغرة جدا من نفس الصورة تُكبَّر فتصير ضبابية (تعمل على سفاري بدون filter وبلا ثقل) */
-      {const t=document.createElement("canvas"),tw=24,th=Math.max(1,Math.round(24*H/W));t.width=tw;t.height=th;
-       const tx=t.getContext("2d");tx.imageSmoothingQuality="high";
-       const k=Math.max(tw/nw,th/nh);tx.drawImage(img,(tw-nw*k)/2,(th-nh*k)/2,nw*k,nh*k);
-       x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";x.drawImage(t,0,0,W,H);
-       x.fillStyle="rgba(255,255,255,.18)";x.fillRect(0,0,W,H);t.width=t.height=0}
-      /* الصورة كاملة بدون قص، متوسطة داخل الإطار */
-      const s=Math.min(W/nw,H/nh),w=nw*s,h=nh*s;
+      /* الصورة تملأ الإطار بالكامل (تُقصّ الزوائد من الأطراف بالتساوي) فلا يظهر أي رمادي */
+      const s=Math.max(W/nw,H/nh),w=nw*s,h=nh*s;
       x.drawImage(img,(W-w)/2,(H-h)/2,w,h);
       const ok=!rpBlank(c),out=ok?c.toDataURL("image/jpeg",.84):"";c.width=c.height=0;
       if(ok&&out.length>1000)return out;
