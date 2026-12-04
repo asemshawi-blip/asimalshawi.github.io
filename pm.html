@@ -709,14 +709,14 @@ const RPCSS=`
 .rpg .pr{display:flex;align-items:flex-start;gap:14px;margin-bottom:14px}
 .rpg .pr.l3{gap:12px}
 .rpg .pf{flex:1;width:0;border:1px solid #e3e9ef;border-radius:10px;overflow:hidden;background:#eef1f5}.rpg .pf .pc{background:#fff}
-.rpg .pf img{display:block;width:auto;max-width:100%;height:auto;margin:0 auto}
-.rpg .pf.l1 img{max-height:720px}.rpg .pf.l2 img{max-height:660px}.rpg .pf.l3 img{max-height:330px}
+.rpg .pf img{display:block;width:100%;height:auto;margin:0}
+
 .rpg .pf .pc{padding:8px 11px 9px;font-size:11.5px;line-height:1.7;min-height:52px}
 .rpg .pf.l3 .pc{padding:6px 8px 7px;font-size:10.5px;min-height:46px}
 .rpg .pp{border:1px solid #e3e9ef;border-radius:12px;overflow:hidden;margin-bottom:14px;background:#fff}.rpg .pp .pw{display:flex}
 .rpg .pp .ps{flex:1;width:0;background:#eef1f5;text-align:center;padding-bottom:6px}.rpg .pp .ps+.ps{border-right:1px solid #e3e9ef}
 .rpg .pp .pl{color:#fff;font-weight:700;font-size:12px;padding:3px 0;margin-bottom:6px}
-.rpg .pp img{display:block;width:auto;max-width:100%;max-height:380px;height:auto;margin:0 auto}
+.rpg .pp img{display:block;width:100%;height:auto;margin:0}
 .rpg .pp small{display:block;color:#647589;font-size:10.5px;margin-top:5px}
 .rpg .pp .pq{padding:8px 12px;font-size:11.5px;line-height:1.8;background:#fff;border-top:1px solid #e3e9ef}
 .rpg .pf.l1 .pc{min-height:0;font-size:12.5px}
@@ -752,7 +752,7 @@ const RPCSS=`
 .rpg.rcv .pe small{display:block;color:#8996a5;font-size:11px}
 .rpg.rcv .pe b{display:block;color:#102944;font-size:14.5px;font-weight:700;line-height:1.5}
 .rpg.rcv .im{margin:22px 46px 0;height:600px;border-radius:14px;overflow:hidden;border:1px solid #e3e9ef;background:#eef1f5}
-.rpg.rcv .im img{display:block;width:100%;height:100%}
+.rpg.rcv .im img{display:block;width:100%;height:100%;object-fit:cover}
 .rpg.rcv .qs{margin:22px 46px 0;height:500px;border-radius:14px;border:1px solid #e3e9ef;background:#f6f9fc;padding:30px 34px}
 .rpg.rcv .qs .big{font-size:78px;font-weight:800;color:#102944;line-height:1.1}
 .rpg.rcv .qs .tr{height:14px;border-radius:8px;background:#e3e9ef;overflow:hidden;margin:12px 0 22px}
@@ -982,9 +982,16 @@ async function rpPrep(url,mode,L){
        إن خرجت اللوحة رمادية (حد ذاكرة canvas في الآيباد/الآيفون) نعيد الرسم بمقاس أصغر بدل أن تدخل صورة فارغة التقرير */
     for(const f of [1,.6,.35]){
       const ms=Math.min(1,Math.max(L.W,L.H)/Math.max(nw,nh))*f;
-      const W=cv?Math.round(1428*f):Math.max(1,Math.round(nw*ms)),H=cv?Math.round(1187*f):Math.max(1,Math.round(nh*ms)),c=document.createElement("canvas");c.width=W;c.height=H;
+      const W=Math.round((cv?1404:L.W)*f),H=Math.round((cv?1200:L.H)*f),c=document.createElement("canvas");c.width=W;c.height=H;
       const x=c.getContext("2d");x.fillStyle="#eef1f5";x.fillRect(0,0,W,H);
-      const s=cv?Math.min(W/nw,H/nh):W/nw,w=nw*s,h=nh*s;
+      /* خلفية: نسخة مصغرة جدا من نفس الصورة تُكبَّر فتصير ضبابية (تعمل على سفاري بدون filter وبلا ثقل) */
+      {const t=document.createElement("canvas"),tw=24,th=Math.max(1,Math.round(24*H/W));t.width=tw;t.height=th;
+       const tx=t.getContext("2d");tx.imageSmoothingQuality="high";
+       const k=Math.max(tw/nw,th/nh);tx.drawImage(img,(tw-nw*k)/2,(th-nh*k)/2,nw*k,nh*k);
+       x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";x.drawImage(t,0,0,W,H);
+       x.fillStyle="rgba(255,255,255,.18)";x.fillRect(0,0,W,H);t.width=t.height=0}
+      /* الصورة كاملة بدون قص، متوسطة داخل الإطار */
+      const s=Math.min(W/nw,H/nh),w=nw*s,h=nh*s;
       x.drawImage(img,(W-w)/2,(H-h)/2,w,h);
       const ok=!rpBlank(c),out=ok?c.toDataURL("image/jpeg",.84):"";c.width=c.height=0;
       if(ok&&out.length>1000)return out;
@@ -2163,7 +2170,7 @@ function mPdfTextChunks(value,max=650){
   if(rest)out.push(rest);return out;
 }
 /* ---------- تقرير PDF متعدد الصفحات ---------- */
-const MRCSS=`.rpg .pf.m2 img{max-height:620px}.rpg .pf.m3 img{max-height:430px}.rpg .pf.m3 .tg{font-size:11px;padding:3px 11px}.rpg .pf .tg{display:block}.rpg .mh2{font-size:12px;color:#647589;margin:0 0 8px}.rpg .team{margin-bottom:12px}.rpg .gh{margin-bottom:12px}`;
+const MRCSS=`.rpg .pf.m3 .tg{font-size:11px;padding:3px 11px}.rpg .pf .tg{display:block}.rpg .mh2{font-size:12px;color:#647589;margin:0 0 8px}.rpg .team{margin-bottom:12px}.rpg .gh{margin-bottom:12px}`;
 async function mPdf(id){
   if(!mAdm())return;
   const t=mT(id);if(!t)return;
