@@ -483,17 +483,17 @@ function card(p){
   <div class="row"><span>الإنجاز ${clamp(p.progress)}%</span><span>التسليم ${esc(p.due)||"-"}</span></div></div></div>`;
 }
 function home(){
-  const VP=S.projects.filter(p=>!p.hidden),HP=S.projects.filter(p=>p.hidden);if(S.tf==="hidden"&&!HP.length)S.tf="";const total=VP.length,active=VP.filter(p=>p.status==="plan"||p.status==="run").length,late=VP.filter(p=>timing(p)?.late).length,done=VP.filter(p=>p.status==="done").length;
-  const mOn=mSee()&&!MT.err,tf=S.tf||"",mOpenN=mOn?MT.t.filter(t=>!t.closed_at).length:0,mineN=mOn?MT.t.filter(mMine).length:0;
+  const VP=S.projects.filter(p=>!p.hidden),HP=S.projects.filter(p=>p.hidden);const MHL=mSee()&&!MT.err?MT.t.filter(t=>t.hidden):[];if(S.tf==="hidden"&&!HP.length&&!MHL.length)S.tf="";const total=VP.length,active=VP.filter(p=>p.status==="plan"||p.status==="run").length,late=VP.filter(p=>timing(p)?.late).length,done=VP.filter(p=>p.status==="done").length;
+  const mOn=mSee()&&!MT.err,tf=S.tf||"",mOpenN=mOn?MT.t.filter(t=>!t.closed_at&&!t.hidden).length:0,mineN=mOn?MT.t.filter(t=>!t.hidden&&mMine(t)).length:0;
   const stats=`<div class="dashStats"><div class="dashStat"><span>إجمالي المشاريع</span><b>${total}</b></div><div class="dashStat"><span>قيد العمل</span><b>${active}</b></div><div class="dashStat"><span>متأخرة</span><b>${late}</b></div><div class="dashStat"><span>تم تسليمها</span><b>${done}</b></div>${mOn?`<div class="dashStat"><span>🔧 صيانة مفتوحة</span><b>${mOpenN}</b></div>`:""}${mineN?`<div class="dashStat" style="border-color:#ed8700"><span>بانتظارك</span><b style="color:#ed8700">${mineN}</b></div>`:""}</div>`;
   const tfv=S.tf||"",P=(tfv==="hidden"?HP:VP).filter(p=>!tf||tf==="hidden"||(tf!=="maint"&&(p.ptype||"new")===tf)).map(p=>({at:p.created_at,col:p.status,pri:0,h:card(p)}));
-  const M=mOn&&(!tf||tf==="maint")?MT.t.filter(mShow).map(t=>({at:t.created_at,col:mCol(t),pri:mMine(t)?1:0,h:mHomeCard(t)})):[];
+  const M=mOn&&(!tf||tf==="maint"||tf==="hidden")?(tf==="hidden"?MHL:MT.t.filter(t=>!t.hidden)).filter(mShow).map(t=>({at:t.created_at,col:mCol(t),pri:mMine(t)?1:0,h:mHomeCard(t)})):[];
   const all=[...P,...M].sort((a,b)=>b.pri-a.pri||new Date(b.at)-new Date(a.at));
   const cols=Object.keys(ST).map(k=>{
     const L=all.filter(x=>x.col===k);
     return `<section class="col ${ST[k][1]}"><h3>${ST[k][0]}<b>${L.length}</b></h3>${L.map(x=>x.h).join("")}<div class="empty" data-empty-for="${k}" style="${L.length?"display:none":""}">${S.q?"لا توجد نتائج مطابقة":"لا توجد مشاريع"}</div></section>`;
   }).join("");
-  const chips=[["","الكل"],["new","🏗 إنشاء"],["kiosk","☕ كشك جاهز"],["reno","🛠 ترميم"]].concat(mSee()?[["maint","🔧 صيانة"]]:[]).concat(HP.length?[["hidden","🙈 مخفية ("+HP.length+")"]]:[]);
+  const chips=[["","الكل"],["new","🏗 إنشاء"],["kiosk","☕ كشك جاهز"],["reno","🛠 ترميم"]].concat(mSee()?[["maint","🔧 صيانة"]]:[]).concat(HP.length+MHL.length?[["hidden","🙈 مخفية ("+(HP.length+MHL.length)+")"]]:[]);
   return `<div class="dashTools"><h2>المشاريع</h2><input class="dashSearch" id="projectSearch" type="search" value="${esc(S.q)}" placeholder="ابحث بالاسم أو الموقع" aria-label="ابحث عن مشروع بالاسم أو الموقع" oninput="filterProjects(this.value)">${["owner","pm"].includes(S.role)?`<button class="btn" onclick="modal('new')">＋ مشروع جديد</button>`:""}${mCreateOk()&&!MT.err?`<button class="btn" style="background:#d97706" onclick="modal('mnew')">＋ طلب صيانة</button>`:""}</div>${MT.err&&mSee()&&mAdm()?`<div class="hlq">الصيانة غير مفعّلة بعد: شغّل maintenance_v2.sql في Supabase.</div>`:""}<div class="tfs">${chips.map(([k,n])=>`<button class="${tf===k?"on":""}" onclick="S.tf='${k}';render();filterProjects(S.q||'')">${n}</button>`).join("")}</div>${stats}<div class="cols">${cols}</div>`;
 }
 function filterProjects(value){
@@ -1338,7 +1338,7 @@ const mMeName=()=>(S.me&&S.me.name)||(["owner","pm"].includes(S.role)?"مدير 
 const pmNm=(v,pn,role)=>{v=String(v||"");if(!v||!/^[A-Za-z0-9._\-]+$/.test(v.trim()))return v;if(role&&!/^مدير (ال)?مشروع$/.test(String(role).trim()))return v;return pn||"مدير المشروع"};
 const rqName=p=>(p&&p.pm_name)||mMeName();
 const mAge=t=>{const h=(Date.now()-new Date(t.stage_at||t.created_at))/36e5;return h<1?"الآن":h<24?"منذ "+Math.floor(h)+" ساعة":"منذ "+Math.floor(h/24)+" يوم"};
-const mErr=e=>{const m=(e&&e.message)||String(e||"");alert(/column|schema cache/i.test(m)?(/contractor_phone/i.test(m)?"شغّل supabase/maintenance_contractor_phone.sql في Supabase أولاً.":(/cost_ok_by|cost_ok_role|mgmt_by|rq_/.test(m)?"يلزم تشغيل ملف reno_approvals.sql في Supabase أولاً.":"يلزم تشغيل ملف maintenance_v2.sql في Supabase أولاً."))+"\n\n"+m:m)};
+const mErr=e=>{const m=(e&&e.message)||String(e||"");alert(/column|schema cache/i.test(m)?(/\bhidden\b/i.test(m)?"شغّل hide_projects.sql في Supabase أولاً.":/contractor_phone/i.test(m)?"شغّل supabase/maintenance_contractor_phone.sql في Supabase أولاً.":(/cost_ok_by|cost_ok_role|mgmt_by|rq_/.test(m)?"يلزم تشغيل ملف reno_approvals.sql في Supabase أولاً.":"يلزم تشغيل ملف maintenance_v2.sql في Supabase أولاً."))+"\n\n"+m:m)};
 const mCover=t=>{
   if(!MT._cv||MT._cvE!==MT.e||MT._cvN!==MT.e.length){MT._cv=new Map();for(const e of MT.e)if(e.file_path&&(e.file_type||"").startsWith("image")&&!MT._cv.has(e.ticket_id))MT._cv.set(e.ticket_id,e.file_path);MT._cvE=MT.e;MT._cvN=MT.e.length}
   return MT._cv.get(t.id)||null};
@@ -1359,14 +1359,14 @@ async function loadM(){
     sf(sb.from("mnt_obstacle_replies").select("*").order("created_at",{ascending:true}).limit(5000)),
     mCreateOk()?sf(sb.rpc("mnt_sites")):Promise.resolve(null)]);
   if(a.error||b.error||quotes.error){MT.err=(a.error||b.error||quotes.error).message;MT.t=[];MT.e=[];return}
-  MT.err="";MT.t=a.data||[];MT.e=(b.data||[]).reverse();MT.q={};
+  MT.err="";MT.t=(a.data||[]).filter(t=>!t.hidden||mAdm());MT.e=(b.data||[]).reverse();MT.q={};
   (quotes.data||[]).forEach(q=>MT.q[q.ticket_id]=q);
   if(sm)MT.sm=sm.data||[];
   MT.o=ob.error?[]:(ob.data||[]);MT.oerr=ob.error?ob.error.message:"";
   MT.or=rp.error?[]:(rp.data||[]);MT.orerr=rp.error?rp.error.message:"";
   await sign(MT.t.filter(mShow).map(mCover).concat(MT.o.map(o=>o.file_path)).filter(Boolean));
 }
-function mPush(t,title,body,roles){try{sb.rpc("maint_notify",{p_project:"",p_ticket:t.id,p_roles:roles,p_title:title,p_body:String(body||"").slice(0,200)}).then(()=>{},()=>{})}catch(e){}}
+function mPush(t,title,body,roles){if(t&&t.hidden)return;try{sb.rpc("maint_notify",{p_project:"",p_ticket:t.id,p_roles:roles,p_title:title,p_body:String(body||"").slice(0,200)}).then(()=>{},()=>{})}catch(e){}}
 async function mRequestSiteUpdate(id){
   if(!mAdm())return;
   const t=mT(id);if(!t)return;
@@ -1405,9 +1405,9 @@ const mHasPic=(id,ph)=>MT.e.some(e=>e.ticket_id===id&&e.phase===ph&&e.file_path)
 function mHomeCard(t){
   const s=mStg(t),idx=MST.findIndex(x=>x[0]===s),col=mCol(t),pr=MPRI[t.priority]||MPRI.normal,mine=mMine(t),cp=mCover(t),u=cp&&S.urls[cp];
   const pct=t.closed_at?100:Math.round(idx/(MST.length-1)*100),label=t.closed_at?(MOUT[t.outcome]||"مغلق"):MST[idx][1];
-  return `<div class="card ${ST[col][1]}${mine?" mine":""}" data-search="${esc((mNo(t)+" "+t.title+" "+(t.branch||"")+" "+(t.assignee||"")+" صيانة").toLocaleLowerCase())}" onclick="mOpen('${t.id}')">
+  return `<div class="card ${ST[col][1]}${mine?" mine":""}${t.hidden?" hid":""}" data-search="${esc((mNo(t)+" "+t.title+" "+(t.branch||"")+" "+(t.assignee||"")+" صيانة").toLocaleLowerCase())}" onclick="mOpen('${t.id}')">
   <div class="img${u?"":" mimg"}" ${u?`style="background-image:url('${u}')"`:""}>${u?"":'<span class="mic">🔧</span>'}<div class="cw"><span class="chip ty">🔧 صيانة</span>${t.priority&&t.priority!=="normal"?`<span class="chip" style="background:${pr[1]}">${pr[0]}</span>`:""}${mine?'<span class="chip" style="background:#ed8700">بانتظارك</span>':""}</div></div>
-  <div class="body"><h4>${esc(t.title)}</h4><p>🏪 ${esc(t.branch||"")}${t.assignee?" · 👤 "+esc(t.assignee):""}</p><div class="bar"><i style="width:${pct}%"></i></div>
+  <div class="body"><h4>${t.hidden?"🙈 ":""}${esc(t.title)}</h4><p>🏪 ${esc(t.branch||"")}${t.assignee?" · 👤 "+esc(t.assignee):""}</p><div class="bar"><i style="width:${pct}%"></i></div>
   <div class="row"><span>${label}${mObsN(t.id)?" · 🚧 "+mObsN(t.id):""}</span><span>${t.closed_at?dfmt(t.closed_at):mAge(t)}</span></div></div></div>`;
 }
 
@@ -1423,7 +1423,7 @@ function mNewHtml(){
   <label class="lbl">اسم مدير المشروع (يظهر في التقرير)</label><input id="npm" value="${esc(mMeName())}">
   <label class="lbl">مدير المنطقة (اختياري)</label><input list="pbl" autocomplete="off" id="nam" placeholder="اسم مدير المنطقة"><input id="nap" dir="ltr" inputmode="tel" placeholder="جواله مع رمز الدولة (9665XXXXXXXX)">
   <label class="lbl">موقع الفرع على قوقل ماب (اختياري)</label><input id="nmp" dir="ltr" placeholder="الصق رابط قوقل ماب أو الإحداثيات">
-  <label class="mck" style="margin:8px 0"><input id="nur" type="checkbox"> 🚨 مستعجل</label>
+  <label class="mck" style="margin:8px 0"><input id="nur" type="checkbox"> 🚨 مستعجل</label>${mAdm()?'<label class="mck" style="margin:8px 0"><input id="nhid" type="checkbox"> 🙈 إخفاء الطلب حتى يبدأ (بدون إشعار لمدير الموقع)</label>':""}
   <label class="lbl">صور المشكلة (اختياري)</label><input id="nfl" type="file" accept="image/*" multiple class="mfile">
   <button class="btn big" id="nbt" onclick="mCreate()">إرسال الطلب</button><button class="btn alt" style="width:100%" onclick="modal(null)">إلغاء</button></div></div>`;
 }
@@ -1433,7 +1433,7 @@ async function mCreate(){await mOnce(async()=>{
   const b=$("nbt");b.disabled=true;b.textContent="جاري الإرسال...";
   const urgent=$("nur").checked;
   const row={branch:br,title,descr:ds||title,category:"other",priority:urgent?"urgent":"normal",place:null,created_by:S.user.id,created_by_role:ROLES[S.role],stage:"new",assignee_id:site.user_id,assignee:site.name,pm_name:($("npm")?.value||"").trim()||mMeName()};
-  if(cpn)row.contractor_phone=cpn; const amv=($("nam")?.value||"").trim(),apv=($("nap")?.value||"").trim(),apn=normP(apv),mpv=($("nmp")?.value||"").trim();
+  if($("nhid")&&$("nhid").checked)row.hidden=true; if(cpn)row.contractor_phone=cpn; const amv=($("nam")?.value||"").trim(),apv=($("nap")?.value||"").trim(),apn=normP(apv),mpv=($("nmp")?.value||"").trim();
   if(apv&&!apn){b.disabled=false;b.textContent="إرسال الطلب";return alert("رقم جوال مدير المنطقة غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9665XXXXXXXX")}
   if(amv)row.area_name=amv;if(apn)row.area_phone=apn;if(mpv)row.map_url=mpv;
   const {data,error}=await sb.from("mnt_requests").insert(row).select().single();
@@ -1441,7 +1441,7 @@ async function mCreate(){await mOnce(async()=>{
   await mEvent(data,"stage","رُفع الطلب "+mNo(data));
   await mUploadFiles(data,[...($("nfl")?.files||[])],"issue");
   mPush(data,(urgent?"🚨 مستعجل · ":"")+"طلب صيانة جديد "+mNo(data),br+" · "+title,["site"].concat(S.role==="mgmt"?["owner","pm"]:[]));
-  S.modal=null;await loadM();render();mToast("أُرسل الطلب لـ "+site.name);
+  S.modal=null;await loadM();render();mToast(row.hidden?"حُفظ الطلب مخفيًا":"أُرسل الطلب لـ "+site.name);
 })}
 
 /* ---------- نافذة الطلب: المرحلة الحالية فقط ---------- */
@@ -1626,11 +1626,11 @@ function mTicketHtml(){
   const repBtn=!mAdm()?"":rep&&rep.busy?`<span class="lbl">جاري إنشاء التقرير…</span>`:rep&&rep.url?`<a class="btn" href="${rep.url}" download="${esc(rep.name)}">⬇ تحميل التقرير</a>${rpCanShare()?`<button class="btn alt" onclick="mRepShare()">📤 مشاركة</button>`:""}`:`<button class="btn alt" onclick="mPdf('${t.id}')">📄 تقرير PDF</button>`;
   return `<div class="modal"><div class="box mtk"><div class="mh"><h3 style="margin:0">${esc(t.title)}</h3>${t.priority&&t.priority!=="normal"?`<span class="mchip" style="background:${pr[1]}">${pr[0]}</span>`:""}</div>
   <div class="lbl" style="margin:4px 0 10px">${mNo(t)} · 🏪 ${esc(t.branch||"")} · ${mAge(t)}</div>
-  ${mQuick(t)}
+  ${t.hidden?'<div class="hlq">🙈 هذا الطلب مخفي، لا يراه إلا أنت ومدير المشروع ولا تصل عنه إشعارات. اضغط «إظهار الطلب» عندما يبدأ.</div>':""}${mQuick(t)}
   ${MT.edit===t.id?mEditHtml(t):mSteps(t)+'<div class="mstage">'+mStageBody(t)+'</div>'}${mDirHtml(t)}${mObsHtml(t)}${mPhotosHtml(t)}
   ${qxBox("t",t.id)}<details class="mdt"><summary>تفاصيل الطلب</summary>${mDetails(t)}</details>
   ${mRsHtml(t)}
-  <div class="acts" style="margin-top:12px">${mAdm()?`<button class="btn" style="background:#0e7490" onclick="mRequestSiteUpdate('${t.id}')">🔔 طلب تحديث من مدير الموقع</button>`:""}${repBtn}${mAdm()&&MT.edit!==t.id?`<button class="btn" onclick="MT.edit='${t.id}';render()">✏️ تعديل الطلب</button>`:""}${mAdm()&&!t.closed_at?`<button class="btn alt" onclick="mCancel('${t.id}')">إلغاء الطلب</button>`:""}${S.role==="owner"?`<button class="btn danger" onclick="mDel('${t.id}')">حذف</button>`:""}<button class="btn alt" onclick="modal(null)">إغلاق</button></div></div></div>`;
+  <div class="acts" style="margin-top:12px">${mAdm()&&!t.hidden?`<button class="btn" style="background:#0e7490" onclick="mRequestSiteUpdate('${t.id}')">🔔 طلب تحديث من مدير الموقع</button>`:""}${repBtn}${mAdm()&&!t.closed_at?`<button class="btn alt" onclick="mToggleHide('${t.id}')">${t.hidden?"👁 إظهار الطلب":"🙈 إخفاء الطلب"}</button>`:""}${mAdm()&&MT.edit!==t.id?`<button class="btn" onclick="MT.edit='${t.id}';render()">✏️ تعديل الطلب</button>`:""}${mAdm()&&!t.closed_at?`<button class="btn alt" onclick="mCancel('${t.id}')">إلغاء الطلب</button>`:""}${S.role==="owner"?`<button class="btn danger" onclick="mDel('${t.id}')">حذف</button>`:""}<button class="btn alt" onclick="modal(null)">إغلاق</button></div></div></div>`;
 }
 
 /* ---------- معوقات الطلب: أي عائق يؤخر الطلب ---------- */
@@ -1836,6 +1836,13 @@ async function mReopen(id){
   if(!confirm("إعادة فتح الطلب؟"))return;
   const t=mT(id);if(!t)return;
   await mUpd(id,{closed_at:null,outcome:null,close_note:(t.outcome==="done"?t.close_note:null),stage:"exec"},"أُعيد فتح الطلب",["site"],"أُعيد فتح الطلب "+mNo(t),{body:t.branch+" · "+t.title,keep:true});
+}
+async function mToggleHide(id){
+  const t=mT(id);if(!t)return;const h=!t.hidden;
+  if(!confirm(h?"إخفاء الطلب؟ لن يظهر إلا لك ولمدير المشروع، ولن يصل أي إشعار لمدير الموقع.":"إظهار الطلب؟ سيظهر لمدير الموقع وتصله إشعار بطلب جديد."))return;
+  const {error}=await sb.from("mnt_requests").update({hidden:h}).eq("id",id);if(error)return mErr(error);
+  if(!h){t.hidden=false;mPush(t,"طلب صيانة جديد "+mNo(t),(t.branch||"")+" · "+t.title,["site"])}
+  await loadM();render();mToast(h?"تم إخفاء الطلب":"تم إظهار الطلب ✔");
 }
 async function mDel(id){
   if(!confirm("حذف الطلب وكل صوره نهائياً؟"))return;
