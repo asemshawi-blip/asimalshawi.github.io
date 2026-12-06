@@ -41,7 +41,7 @@ header h1{margin:0;font-size:19px}.hb{display:flex;gap:8px;align-items:center}.r
 .col h3{margin:4px 4px 12px;display:flex;justify-content:space-between;align-items:center;font-size:18px}
 .col h3 b{background:var(--c);color:#fff;border-radius:20px;padding:0 12px;font-size:15px}
 .pmap{margin:8px 0 4px!important;font-size:12px}.pmap a{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;max-width:100%;padding:7px 12px;border-radius:9px;background:#25d366;color:#fff;text-decoration:none;font-weight:700;white-space:normal}
-.card{background:var(--card);border-radius:16px;overflow:hidden;box-shadow:0 4px 14px #0f274214;cursor:pointer;margin-bottom:12px}
+.card.hid{opacity:.72;outline:2px dashed #94a3b8;outline-offset:-2px}.card{background:var(--card);border-radius:16px;overflow:hidden;box-shadow:0 4px 14px #0f274214;cursor:pointer;margin-bottom:12px}
 .img{height:170px;background:linear-gradient(135deg,#cbd5e1,#94a3b8) center/cover;position:relative}
 .cw{position:absolute;top:12px;right:12px;display:flex;gap:6px;flex-wrap:wrap}
 .chip{padding:5px 14px;border-radius:20px;font-size:13px;font-weight:700;color:#fff}
@@ -234,7 +234,7 @@ async function boot(){
 async function load(){
   const {data,error}=await sb.from("projects").select("*").order("created_at",{ascending:false});
   if(error)alert("تعذر تحميل المشاريع: "+error.message);
-  S.projects=(data||[]).filter(p=>p.ptype!=="maint").map(p=>({...p,status:ST[p.status]?p.status:"run"}));   // حالة "متأخر" القديمة تتحول لقيد التنفيذ
+  S.projects=(data||[]).filter(p=>p.ptype!=="maint"&&(!p.hidden||["owner","pm"].includes(S.role))).map(p=>({...p,status:ST[p.status]?p.status:"run"}));   // حالة "متأخر" القديمة تتحول لقيد التنفيذ
   render();
   await sign(S.projects.map(p=>p.cover_path));
   render();
@@ -478,22 +478,22 @@ function render(){
 }
 function card(p){
   const u=S.urls[p.cover_path];
-  return `<div class="card ${ST[p.status][1]}" data-search="${esc((String(p.name||"")+" "+String(p.loc||"")).toLocaleLowerCase())}" onclick="openP('${p.id}')"><div class="img" ${u?`style="background-image:url('${u}')"`:""}>${chip(p)}</div>
-  <div class="body"><h4>${esc(p.name)}</h4><p>${esc(p.loc)}</p><div class="bar"><i style="width:${clamp(p.progress)}%"></i></div>
+  return `<div class="card ${ST[p.status][1]}${p.hidden?" hid":""}" data-search="${esc((String(p.name||"")+" "+String(p.loc||"")).toLocaleLowerCase())}" onclick="openP('${p.id}')"><div class="img" ${u?`style="background-image:url('${u}')"`:""}>${chip(p)}</div>
+  <div class="body"><h4>${p.hidden?"🙈 ":""}${esc(p.name)}</h4><p>${esc(p.loc)}</p><div class="bar"><i style="width:${clamp(p.progress)}%"></i></div>
   <div class="row"><span>الإنجاز ${clamp(p.progress)}%</span><span>التسليم ${esc(p.due)||"-"}</span></div></div></div>`;
 }
 function home(){
-  const total=S.projects.length,active=S.projects.filter(p=>p.status==="plan"||p.status==="run").length,late=S.projects.filter(p=>timing(p)?.late).length,done=S.projects.filter(p=>p.status==="done").length;
+  const VP=S.projects.filter(p=>!p.hidden),HP=S.projects.filter(p=>p.hidden);if(S.tf==="hidden"&&!HP.length)S.tf="";const total=VP.length,active=VP.filter(p=>p.status==="plan"||p.status==="run").length,late=VP.filter(p=>timing(p)?.late).length,done=VP.filter(p=>p.status==="done").length;
   const mOn=mSee()&&!MT.err,tf=S.tf||"",mOpenN=mOn?MT.t.filter(t=>!t.closed_at).length:0,mineN=mOn?MT.t.filter(mMine).length:0;
   const stats=`<div class="dashStats"><div class="dashStat"><span>إجمالي المشاريع</span><b>${total}</b></div><div class="dashStat"><span>قيد العمل</span><b>${active}</b></div><div class="dashStat"><span>متأخرة</span><b>${late}</b></div><div class="dashStat"><span>تم تسليمها</span><b>${done}</b></div>${mOn?`<div class="dashStat"><span>🔧 صيانة مفتوحة</span><b>${mOpenN}</b></div>`:""}${mineN?`<div class="dashStat" style="border-color:#ed8700"><span>بانتظارك</span><b style="color:#ed8700">${mineN}</b></div>`:""}</div>`;
-  const P=S.projects.filter(p=>!tf||(tf!=="maint"&&(p.ptype||"new")===tf)).map(p=>({at:p.created_at,col:p.status,pri:0,h:card(p)}));
+  const tfv=S.tf||"",P=(tfv==="hidden"?HP:VP).filter(p=>!tf||tf==="hidden"||(tf!=="maint"&&(p.ptype||"new")===tf)).map(p=>({at:p.created_at,col:p.status,pri:0,h:card(p)}));
   const M=mOn&&(!tf||tf==="maint")?MT.t.filter(mShow).map(t=>({at:t.created_at,col:mCol(t),pri:mMine(t)?1:0,h:mHomeCard(t)})):[];
   const all=[...P,...M].sort((a,b)=>b.pri-a.pri||new Date(b.at)-new Date(a.at));
   const cols=Object.keys(ST).map(k=>{
     const L=all.filter(x=>x.col===k);
     return `<section class="col ${ST[k][1]}"><h3>${ST[k][0]}<b>${L.length}</b></h3>${L.map(x=>x.h).join("")}<div class="empty" data-empty-for="${k}" style="${L.length?"display:none":""}">${S.q?"لا توجد نتائج مطابقة":"لا توجد مشاريع"}</div></section>`;
   }).join("");
-  const chips=[["","الكل"],["new","🏗 إنشاء"],["kiosk","☕ كشك جاهز"],["reno","🛠 ترميم"]].concat(mSee()?[["maint","🔧 صيانة"]]:[]);
+  const chips=[["","الكل"],["new","🏗 إنشاء"],["kiosk","☕ كشك جاهز"],["reno","🛠 ترميم"]].concat(mSee()?[["maint","🔧 صيانة"]]:[]).concat(HP.length?[["hidden","🙈 مخفية ("+HP.length+")"]]:[]);
   return `<div class="dashTools"><h2>المشاريع</h2><input class="dashSearch" id="projectSearch" type="search" value="${esc(S.q)}" placeholder="ابحث بالاسم أو الموقع" aria-label="ابحث عن مشروع بالاسم أو الموقع" oninput="filterProjects(this.value)">${["owner","pm"].includes(S.role)?`<button class="btn" onclick="modal('new')">＋ مشروع جديد</button>`:""}${mCreateOk()&&!MT.err?`<button class="btn" style="background:#d97706" onclick="modal('mnew')">＋ طلب صيانة</button>`:""}</div>${MT.err&&mSee()&&mAdm()?`<div class="hlq">الصيانة غير مفعّلة بعد: شغّل maintenance_v2.sql في Supabase.</div>`:""}<div class="tfs">${chips.map(([k,n])=>`<button class="${tf===k?"on":""}" onclick="S.tf='${k}';render();filterProjects(S.q||'')">${n}</button>`).join("")}</div>${stats}<div class="cols">${cols}</div>`;
 }
 function filterProjects(value){
@@ -580,7 +580,7 @@ function proj(){
   <div class="banner ${ST[p.status][1]}" ${u?`style="background-image:url('${u}')"`:""}>${chip(p)}</div>
   <div class="top" style="margin-top:16px"><h2>${esc(p.name)} · ${esc(p.loc)}</h2></div>
   <div class="bar ${ST[p.status][1]}"><i style="width:${clamp(p.progress)}%"></i></div><div class="row"><span>الإنجاز ${clamp(p.progress)}%</span></div>
-  ${det}${talk}${acts}${["owner","pm"].includes(S.role)?`<div class="acts"><button class="btn alt" onclick="openReport()">📄 إصدار تقرير PDF</button></div>`:""}${renoQuoteBox(p)}${qxBox("p",p.id)}${ed?siteBox():""}
+  ${p.hidden?'<div class="hlq">🙈 هذا المشروع مخفي من الواجهة، لا يظهر إلا لك. اضغط «إظهار المشروع» عندما يبدأ.</div>':""}${det}${talk}${acts}${["owner","pm"].includes(S.role)?`<div class="acts"><button class="btn alt" onclick="openReport()">📄 إصدار تقرير PDF</button><button class="btn alt" onclick="toggleHide()">${p.hidden?"👁 إظهار المشروع":"🙈 إخفاء المشروع"}</button></div>`:""}${renoQuoteBox(p)}${qxBox("p",p.id)}${ed?siteBox():""}
   <div class="tabs">${T.map(x=>`<div class="tab ${x.k===S.tab?"on":""}" onclick="setTab('${x.k}')">${x.n}</div>`).join("")}</div>
   <div class="box">${S.tab==="works"?worksHtml(p):add+(S.tab==="media"&&ed?`<div class="acts"><button class="btn alt" onclick="pgmOpen('p','${p.id}')">🗂 ترتيب الصور وتغيير حالتها</button></div>`:"")+(items||(S.ld?'<div class="empty">جاري التحميل…</div>':'<div class="empty">لا يوجد شيء بعد</div>'))+(S.more?'<button class="btn alt" style="width:100%" onclick="moreE()">عرض المزيد</button>':"")}</div>`;
 }
@@ -1240,6 +1240,13 @@ async function peSave(id){
   logA("entry","تعديل صورة"+(t?" ← "+PHT[t][0]:"")+(ref?" (مع مقابلة)":""));
   S.pe=null;S.peSel=null;await loadE();render();
 }
+async function toggleHide(){
+  const p=S.projects.find(x=>x.id===S.cur);if(!p)return;const h=!p.hidden;
+  if(!confirm(h?"إخفاء المشروع من الواجهة؟ لن يظهر إلا لك.":"إظهار المشروع لجميع المصرّح لهم؟"))return;
+  const {error}=await sb.from("projects").update({hidden:h}).eq("id",p.id);
+  if(error)return alert("تعذر التحديث: "+error.message+"\nتأكد من تشغيل hide_projects.sql في Supabase");
+  p.hidden=h;logA("project",h?"إخفاء المشروع":"إظهار المشروع",p.id);render();mToast(h?"تم إخفاء المشروع":"تم إظهار المشروع ✔");
+}
 async function saveProj(){
   const name=$("mn").value.trim();if(!name)return alert("اكتب اسم المشروع");
   const s=$("mb").value,d=$("md").value;
@@ -1248,6 +1255,7 @@ async function saveProj(){
   if(($("mpp").value.trim()&&!pp)||($("mcp").value.trim()&&!cp)||($("map").value.trim()&&!ap)||($("msp").value.trim()&&!sp)||($("mcph").value.trim()&&!co))return alert("رقم الجوال غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9655XXXXXXX");
   const mapUrl=$("mmapurl").value.trim();
   const row={name,loc:$("ml").value.trim(),map_url:mapUrl||null,contractor_name:$("mct").value.trim()||null,site_manager:$("msm").value.trim()||null,site_phone:sp||null,coord_name:$("mcn").value.trim()||null,coord_phone:co||null,pm_name:$("mpn").value.trim()||null,pm_phone:pp||null,contractor_phone:cp||null,area_name:$("mam").value.trim()||null,area_phone:ap||null,ptype:$("mty").value,status:$("ms").value,progress:clamp($("mp").value),start_date:s||null,due:d||null,price:$("mpr").value===""?null:Number($("mpr").value)};
+  {const oo=S.modal==="edit"?S.projects.find(x=>x.id===S.cur):null,hv=$("mhid")?$("mhid").checked:null;if(hv!==null&&hv!==!!(oo&&oo.hidden))row.hidden=hv}
   $("mbtn").disabled=true;$("mbtn").textContent="جاري الحفظ...";
   const q=S.modal==="edit"?sb.from("projects").update(row).eq("id",S.cur):sb.from("projects").insert(row);
   const {data,error}=await q.select().single();
@@ -1255,9 +1263,9 @@ async function saveProj(){
   const f=$("mc").files[0];
   if(f){const path=await up(data.id,f);if(path)await sb.from("projects").update({cover_path:path}).eq("id",data.id)}
   {const o=S.modal==="edit"?S.projects.find(x=>x.id===S.cur):null,ch=[];
-   if(!o)ch.push("إنشاء المشروع");
+   if(!o)ch.push("إنشاء المشروع"+(row.hidden?" (مخفي)":""));
    else{const df=(l,a,b)=>{if(String(a??"")!==String(b??""))ch.push(`${l}: ${a||"-"} ← ${b||"-"}`)};
-     df("الاسم",o.name,row.name);df("الحالة",(ST[o.status]||[])[0],ST[row.status][0]);df("النوع",TYN[o.ptype]||"إنشاء",TYN[row.ptype]);df("الإنجاز",o.progress,row.progress);df("تاريخ البداية",o.start_date,row.start_date);df("تاريخ التسليم",o.due,row.due);df("المقاول",o.contractor_name,row.contractor_name);df("السعر",o.price,row.price)}
+     df("الاسم",o.name,row.name);df("الحالة",(ST[o.status]||[])[0],ST[row.status][0]);df("النوع",TYN[o.ptype]||"إنشاء",TYN[row.ptype]);df("الإنجاز",o.progress,row.progress);df("تاريخ البداية",o.start_date,row.start_date);df("تاريخ التسليم",o.due,row.due);df("المقاول",o.contractor_name,row.contractor_name);df("السعر",o.price,row.price);if("hidden" in row)ch.push(row.hidden?"إخفاء المشروع":"إظهار المشروع")}
    if(ch.length)logA("project",ch.join(" · "),data.id)}
   S.modal=null;await load();
 }
@@ -2564,7 +2572,7 @@ function projForm(p){
   <input list="pbl" autocomplete="off" id="mam" placeholder="اسم مدير المنطقة" value="${esc(p.area_name)}"><input id="map" dir="ltr" inputmode="tel" placeholder="جوال مدير المنطقة مع رمز الدولة (9655XXXXXXX)" value="${esc(p.area_phone)}">
   <input list="pbl" autocomplete="off" id="mcn" placeholder="اسم موظف التنسيق مع المالك" value="${esc(p.coord_name)}"><input id="mcph" dir="ltr" inputmode="tel" placeholder="جوال موظف التنسيق مع رمز الدولة (9655XXXXXXX)" value="${esc(p.coord_phone)}">
   <label class="lbl">نوع المشروع</label><select id="mty"><option value="new" ${(!p.ptype||p.ptype==="new")?"selected":""}>إنشاء</option><option value="kiosk" ${p.ptype==="kiosk"?"selected":""}>كشك جاهز من المصنع</option><option value="reno" ${p.ptype==="reno"?"selected":""}>ترميم</option></select>
-  <select id="ms">${stOpts(p.status)}</select>
+  <select id="ms">${stOpts(p.status)}</select>${["owner","pm"].includes(S.role)?`<label class="lbl" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="mhid" style="width:auto" ${p.hidden?"checked":""}> 🙈 إخفاء المشروع من الواجهة حتى يبدأ</label>`:""}
   <label class="lbl">نسبة الإنجاز %</label><input id="mp" type="number" min="0" max="100" value="${clamp(p.progress)}">
   <label class="lbl">تاريخ البداية</label><input id="mb" type="date" value="${esc(p.start_date)}" onchange="calcDue()">
   <label class="lbl">مدة المشروع (بالأيام)</label><input id="mdays" type="number" min="1" placeholder="مثال: 120" value="${daysBetween(p.start_date,p.due)}" oninput="calcDue()">
