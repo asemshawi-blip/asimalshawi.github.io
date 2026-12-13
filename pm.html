@@ -494,7 +494,7 @@ function home(){
     return `<section class="col ${ST[k][1]}"><h3>${ST[k][0]}<b>${L.length}</b></h3>${L.map(x=>x.h).join("")}<div class="empty" data-empty-for="${k}" style="${L.length?"display:none":""}">${S.q?"لا توجد نتائج مطابقة":"لا توجد مشاريع"}</div></section>`;
   }).join("");
   const chips=[["","الكل"],["new","🏗 إنشاء"],["kiosk","☕ كشك جاهز"],["reno","🛠 ترميم"]].concat(mSee()?[["maint","🔧 صيانة"]]:[]).concat(HP.length+MHL.length?[["hidden","🙈 مخفية ("+(HP.length+MHL.length)+")"]]:[]);
-  return `<div class="dashTools"><h2>المشاريع</h2><input class="dashSearch" id="projectSearch" type="search" value="${esc(S.q)}" placeholder="ابحث بالاسم أو الموقع" aria-label="ابحث عن مشروع بالاسم أو الموقع" oninput="filterProjects(this.value)">${["owner","pm"].includes(S.role)?`<button class="btn" onclick="modal('new')">＋ مشروع جديد</button>`:""}${mCreateOk()&&!MT.err?`<button class="btn" style="background:#d97706" onclick="modal('mnew')">＋ طلب صيانة</button>`:""}</div>${MT.err&&mSee()&&mAdm()?`<div class="hlq">الصيانة غير مفعّلة بعد: شغّل maintenance_v2.sql في Supabase.</div>`:""}<div class="tfs">${chips.map(([k,n])=>`<button class="${tf===k?"on":""}" onclick="S.tf='${k}';render();filterProjects(S.q||'')">${n}</button>`).join("")}</div>${stats}<div class="cols">${cols}</div>`;
+  return `${S.role==="owner"&&typeof rptPanel==="function"?rptPanel():""}<div class="dashTools"><h2>المشاريع</h2><input class="dashSearch" id="projectSearch" type="search" value="${esc(S.q)}" placeholder="ابحث بالاسم أو الموقع" aria-label="ابحث عن مشروع بالاسم أو الموقع" oninput="filterProjects(this.value)">${["owner","pm"].includes(S.role)?`<button class="btn" onclick="modal('new')">＋ مشروع جديد</button>`:""}${mCreateOk()&&!MT.err?`<button class="btn" style="background:#d97706" onclick="modal('mnew')">＋ طلب صيانة</button>`:""}</div>${MT.err&&mSee()&&mAdm()?`<div class="hlq">الصيانة غير مفعّلة بعد: شغّل maintenance_v2.sql في Supabase.</div>`:""}<div class="tfs">${chips.map(([k,n])=>`<button class="${tf===k?"on":""}" onclick="S.tf='${k}';render();filterProjects(S.q||'')">${n}</button>`).join("")}</div>${stats}<div class="cols">${cols}</div>`;
 }
 function filterProjects(value){
   S.q=value.trim().toLocaleLowerCase();
@@ -2592,6 +2592,7 @@ function projForm(p){
 function modalHtml(){
   const m=S.modal,p=S.projects.find(x=>x.id===S.cur);
   if(m==="welcome")return welcomeHtml();
+  if(m==="rptc"&&typeof rptModal==="function")return rptModal();
   if(m==="report")return reportHtml();
   if(m==="log")return logHtml();
   if(m==="users")return usersHtml();
@@ -2803,6 +2804,8 @@ init();
 </script>
 
 <script src="pricing-ui.js"></script>
+<script src="reports-ui.js"></script>
+<script src="reports-gen.js"></script>
 <script src="i18n.js"></script>
 
 <!-- ===== وكيل المشاريع الذكي - Groq + fallback خفيف ===== -->

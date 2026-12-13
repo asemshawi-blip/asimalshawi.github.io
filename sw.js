@@ -1,5 +1,5 @@
-const CACHE="pm-v88",CDN="pm-cdn-v1";
-const APP_FILES=["./","./index.html","./pm.html","./manifest.json","./icon-192.png","./icon-512.png","./apple-touch-icon.png","./i18n.js","./pricing.js","./pricing-ui.js"];
+const CACHE="pm-v90",CDN="pm-cdn-v1";
+const APP_FILES=["./","./index.html","./pm.html","./manifest.json","./icon-192.png","./icon-512.png","./apple-touch-icon.png","./i18n.js","./pricing.js","./pricing-ui.js","./reports-ui.js","./reports-gen.js"];
 self.addEventListener("install",event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(APP_FILES);
