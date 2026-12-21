@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://asemshawi-blip.github.io/asimalshawi.github.io/sitemap.xml
