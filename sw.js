@@ -1,4 +1,4 @@
-const CACHE="pm-v91",CDN="pm-cdn-v1";
+const CACHE="pm-v92",CDN="pm-cdn-v1";
 const APP_FILES=["./","./index.html","./pm.html","./manifest.json","./icon-192.png","./icon-512.png","./apple-touch-icon.png","./i18n.js","./pricing.js","./pricing-ui.js","./reports-ui.js","./reports-gen.js"];
 self.addEventListener("install",event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
@@ -31,7 +31,7 @@ self.addEventListener("fetch",event=>{
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE),hit=await cache.match(request);
     const net=fetch(request).then(r=>{if(r.ok&&r.type==="basic")cache.put(request,r.clone());return r}).catch(()=>null);
-    if(hit){const timeout=new Promise(resolve=>setTimeout(()=>resolve(hit),3000));return (await Promise.race([net,timeout]))||hit}
+    if(hit){event.waitUntil(net.catch(()=>null));return hit} /* كاش فورا وتحديث بالخلفية */
     return (await net)||Response.error();
   })());
 });
