@@ -21,7 +21,7 @@ function tot(lv){const m=PR.m;let s=0;PR.lines.forEach(l=>{s+=unit(l,l.method===
 function shell(){
  let r=$p("prRoot");if(r)r.remove();r=document.createElement("div");r.id="prRoot";r.className="modal";r.dir="rtl";
  r.innerHTML=`<div class="box prApp"><div class="prActions"><h3>💰 التسعير</h3><div><button class="btn alt" onclick="prNew()">+ جديدة</button> <button class="btn alt" onclick="prClose()">إغلاق</button></div></div>
- <div class="prGrid"><section><h4>كتالوج البنود <small id="prCnt"></small></h4>
+ <div class="prGrid"><section><h4>كتالوج البنود <small id="prCnt"></small></h4><small>درجة الثقة: A مرجع رسمي · B سعر سوق منشور · C تقدير محلل</small>
  <div class="prRefTop"><input type="text" id="prQ" placeholder="ابحث: اسم، كود، مواصفة..." oninput="prSearch(this.value)"></div>
  <select id="prC" onchange="prCat(this.value)" style="margin:8px 0"></select>
  <div id="prList" class="priceList" style="max-height:62vh"></div>
@@ -49,7 +49,8 @@ function cur(g){const lvs=[...new Set(g.v.map(v=>v.lv))],qts=[...new Set(g.v.map
 function list(){const q=nz(PR.q).split(/\s+/).filter(Boolean);
  const a=PR.G.map((x,i)=>[x,i]).filter(([x])=>(!PR.c||x.category===PR.c)&&q.every(w=>nz(x.g?x.name+" "+x.category+" "+x.v.map(v=>v.lv).join(" "):x.code+" "+x.category+" "+x.name+" "+x.spec).includes(w)));
  $p("prCnt").textContent="— "+a.length+" بند";
- const bd=x=>(age(x.checked_at)>120?' <span class="prBadge h">قديم +120 يوم</span>':"")+(+x.market_fair?"":' <span class="prBadge">بلا سعر</span>');
+ const cf=x=>{const c=(x.confidence||"C").toUpperCase();return ' <span class="prBadge" title="'+(c==="A"?"مرجع رسمي":c==="B"?"سعر سوق منشور موثق":"تقدير محلل — يحتاج عرض مقاول للتأكد")+'">ثقة '+c+'</span>'};
+ const bd=x=>cf(x)+(age(x.checked_at)>120?' <span class="prBadge h">قديم +120 يوم</span>':"")+(+x.market_fair?"":' <span class="prBadge">بلا سعر</span>');
  $p("prList").innerHTML=a.slice(0,PR.lim).map(([x,i])=>{
   if(!x.g)return `<button class="prPick" onclick="prAdd('${E(x.code)}')"><b>${E(x.name)}</b><span>${E(x.category)} · ${E(x.unit)} · ${E(x.code)}</span><small>${f(x.market_low)} / <b>${f(x.market_fair)}</b> / ${f(x.market_high)} ر.س${bd(x)}</small></button>`;
   const c=cur(x),y=c.v.x,o=(a,s)=>a.map(t=>`<option${t===s?" selected":""}>${E(t)}</option>`).join("");
