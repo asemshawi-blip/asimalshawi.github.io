@@ -1465,7 +1465,7 @@ async function mUploadFiles(t,fs,phase,note){
   let n=0;
   for(const f of fs){
     if((f.type||"").startsWith("video/")){uiAlert("الفيديو غير متاح في الصيانة");continue}
-    const path=await up("maint",f);if(!path)continue;
+    const path=await up(t.id,f);if(!path)continue;
     if(await mEvent(t,"photo",note||null,phase,{path,type:f.type||"image/jpeg"}))n++;
   }
   return n;
@@ -1751,7 +1751,7 @@ async function mObsAdd(id){await mOnce(async()=>{
   const t=mT(id),b=($("mob")?.value||"").trim(),f=($("mobf")?.files||[])[0];
   if(!b)return uiAlert("اكتب العائق");
   const row={ticket_id:id,body:b,author_role:ROLES[S.role]};
-  if(f){if(!(f.type||"").startsWith("image/"))return uiAlert("الصور فقط");const path=await up("maint",f);if(path){row.file_path=path;row.file_type=f.type||"image/jpeg"}}
+  if(f){if(!(f.type||"").startsWith("image/"))return uiAlert("الصور فقط");const path=await up(id,f);if(path){row.file_path=path;row.file_type=f.type||"image/jpeg"}}
   const {error}=await sb.from("mnt_obstacles").insert(row);
   if(error)return uiAlert(/relation|schema cache|does not exist/i.test(error.message)?"شغّل ملف migrate_maintenance_v3.sql في Supabase أولاً.":error.message);
   mPush(t,"🚧 عائق جديد "+mNo(t),t.branch+" · "+b,S.role==="site"?["owner","pm"]:["site"]);
@@ -1930,6 +1930,7 @@ async function mDel(id){
   if(!(await uiConfirm("حذف الطلب وكل صوره نهائياً؟")))return;
   const paths=MT.e.filter(e=>e.ticket_id===id&&e.file_path).map(e=>e.file_path).concat((MT.o||[]).filter(o=>o.ticket_id===id&&o.file_path).map(o=>o.file_path));
   paths.push(...await quoteFiles("ticket_id",id));
+  try{paths.push(...await listFolder(id))}catch(e){}
   const {error}=await sb.from("mnt_requests").delete().eq("id",id);if(error)return uiAlert(error.message);
   const r=paths.length?await rmFiles(paths):{err:""};
   if(r.err)uiAlert("حُذف الطلب لكن تعذر حذف بعض ملفاته من التخزين: "+r.err);
@@ -2172,7 +2173,7 @@ async function qxAdd(k,id){await mOnce(async()=>{
   let r=(QX.d[key]?.rounds||[]).find(x=>x.status==="draft");
   if(!r){const {data,error}=await sb.from("quote_rounds").insert({[qxCol(k)]:String(id),created_by_name:mMeName()}).select().single();if(error)return mErr(error);r=data}
   let fb=fl;try{const ty=fl.type||(/\.pdf$/i.test(fl.name)?"application/pdf":"application/octet-stream");fb=new File([await fl.arrayBuffer()],fl.name,{type:ty})}catch(e){return uiAlert("تعذر قراءة الملف من الجهاز. نزّله أولاً على التابلت (من «الملفات» أو «التنزيلات») ثم اخترته من هناك.")}
-  const path=await up(k==="t"?"maint":String(id),fb);if(!path)return;
+  const path=await up(String(id),fb);if(!path)return;
   const {error}=await sb.from("quote_offers").insert({round_id:r.id,supplier:sup,amount:amt,note:(f.n||"").trim()||null,file_path:path,file_name:fl.name.slice(0,120)});
   if(error)return mErr(error);
   QX.f[key]={};QX.open[key]=false;await qxLoad(k,id,true);mToast("أُضيف العرض ✔");
