@@ -453,7 +453,7 @@ function worksHtml(p){
     <button class="btn alt" onclick="wfAdd()">＋ بند فرعي</button>
     <div id="wfPrev" class="hlq">${wfPrevHtml()}</div>
     <button class="btn" onclick="addW()">حفظ البند وفروعه</button></div>`:"";
-  return `<div class="box det" style="margin-top:0"><div><span>إنجاز المشروع (محسوب تلقائيا)</span><b>${wCalc(W)}%</b></div><div><span>بنود مكتملة</span><b>${dn} / ${W.length}</b></div><div><span>المراحل</span><b>${ph.length}</b></div></div>${banner}${blocks}
+  return `<div class="box det" style="margin-top:0"><div><span>إنجاز المشروع (محسوب تلقائيا)</span><b>${wCalc(W)}%</b></div><div><span>بنود مكتملة</span><b>${Math.min(dn,W.length)} / ${W.length}</b></div><div><span>المراحل</span><b>${ph.length}</b></div></div>${banner}${blocks}
   ${form}`;
 }
 
@@ -1382,9 +1382,9 @@ function mFinHtml(t){const f=mFin(t),est=mCost(t),act=f.actual_cost;
   <button class="btn alt" style="width:100%" onclick="mFinSave('${t.id}')">حفظ البيانات المالية</button>`:"";
   return `<details class="mdt" ${t.closed_at?"open":""}><summary>💰 البيانات المالية</summary>${rows||'<div class="lbl">لا توجد بيانات مالية مسجلة بعد.</div>'}${form}</details>`}
 async function mFinSave(id){await mOnce(async()=>{const t=mT(id);if(!t)return;
-  const ac=($("mfac")?.value||"").trim(),actual=ac===""?null:Number(ac);
+  const ac=($("mfac")?.value||"").trim(),prev=mFin(t),actual=ac===""?(prev.actual_cost??null):Number(ac);
   if(actual!==null&&(!(actual>=0)||!isFinite(actual)))return uiAlert("التكلفة الفعلية غير صحيحة: لا تُقبل القيمة السالبة.");
-  const f={actual_cost:actual,invoice_no:($("mfinv")?.value||"").trim()||null,payment_status:$("mfpay")?.value||"unpaid",by:mMeName(),at:mNow()};
+  const f={actual_cost:actual,invoice_no:($("mfinv")?.value||"").trim()||prev.invoice_no||null,payment_status:$("mfpay")?.value||prev.payment_status||"unpaid",by:mMeName(),at:mNow()};
   if(!await mEvent(t,"finance",JSON.stringify(f)))return;
   await loadM();render();mToast("تم حفظ البيانات المالية ✔")})}
 function mStageLogHtml(t){
@@ -1571,7 +1571,8 @@ function mStageBody(t){
       const CN=[...new Set(MT.t.map(x=>x.contractor).filter(Boolean))];
       h=(can?`<div class="mcostbox"><span>التكلفة المعتمدة</span><b>${money(mCost(t))} ر.س</b></div>${mApprover(t)?`<div class="lbl">✅ اعتمدها: ${mApprTxt(t)}</div>`:""}<label class="lbl">اسم المقاول *</label><input id="mct" list="mctl" value="${esc(t.contractor||"")}" placeholder="اسم المقاول أو الفني"><datalist id="mctl">${CN.map(c=>`<option value="${esc(c)}">`).join("")}</datalist><label class="lbl">مدة العمل *</label><div class="mdur"><input id="mq" type="number" inputmode="decimal" min="0" step="any" placeholder="3"><select id="mu"><option value="d">يوم</option><option value="h">ساعة</option></select></div>${big("▶ بدء العمل",`mExecStart('${id}')`)}`:wait);
     }else{
-      h=`<div class="hlq"><b>المقاول:</b> ${esc(t.contractor||"-")} · <b>المدة:</b> ${mDur(t)} · <b>بدأ:</b> ${dfmt(t.started_at)}</div>`+(can?`<label class="lbl">صور بعد التنفيذ *</label><input id="mfl" type="file" accept="image/*" multiple class="mfile">${mPics(id,["after"])}<label class="lbl">اسم المستلم *</label><input id="mrc" value="${esc(t.receiver||"")}" placeholder="اسم من استلم العمل"><label class="lbl">التكلفة الفعلية (ر.س) — اختياري</label><input id="mac" type="number" min="0" step="any"><label class="lbl">رقم الفاتورة — اختياري</label><input id="minv"><label class="lbl">حالة السداد</label><select id="mpay"><option value="unpaid">غير مسدد</option><option value="partial">مسدد جزئيًا</option><option value="paid">مسدد</option></select><label class="lbl">تقرير الإنجاز (اختياري)</label><textarea id="mrp" rows="3" oninput="MT.cr=this.value;MT.crId='${id}'" placeholder="اكتب ملخص ما تم تنفيذه إن رغبت">${esc(MT.crId===id&&MT.cr!=null?MT.cr:(t.close_note||""))}</textarea>${big("✔ تم التسليم",`mDeliver('${id}')`,"#16a34a")}`:wait);
+      const fin=mFin(t);
+      h=`<div class="hlq"><b>المقاول:</b> ${esc(t.contractor||"-")} · <b>المدة:</b> ${mDur(t)} · <b>بدأ:</b> ${dfmt(t.started_at)}</div>`+(can?`<label class="lbl">صور بعد التنفيذ *</label><input id="mfl" type="file" accept="image/*" multiple class="mfile">${mPics(id,["after"])}<label class="lbl">اسم المستلم *</label><input id="mrc" value="${esc(t.receiver||"")}" placeholder="اسم من استلم العمل"><label class="lbl">التكلفة الفعلية (ر.س) — اختياري</label><input id="mac" type="number" min="0" step="any" value="${esc(fin.actual_cost??"")}"><label class="lbl">رقم الفاتورة — اختياري</label><input id="minv" value="${esc(fin.invoice_no||"")}"><label class="lbl">حالة السداد</label><select id="mpay">${Object.keys(MPAY).map(k=>`<option value="${k}" ${fin.payment_status===k?"selected":""}>${MPAY[k]}</option>`).join("")}</select><label class="lbl">تقرير الإنجاز (اختياري)</label><textarea id="mrp" rows="3" oninput="MT.cr=this.value;MT.crId='${id}'" placeholder="اكتب ملخص ما تم تنفيذه إن رغبت">${esc(MT.crId===id&&MT.cr!=null?MT.cr:(t.close_note||""))}</textarea>${big("✔ تم التسليم",`mDeliver('${id}')`,"#16a34a")}`:wait);
     }
   }
   return head+h;
@@ -1905,11 +1906,11 @@ async function mDeliver(id){await mOnce(async()=>{
   const t=mT(id),rc=$("mrc").value.trim(),fs=[...($("mfl")?.files||[])];
   if(!rc)return uiAlert("اكتب اسم المستلم");
   if(!fs.length&&!mHasPic(id,"after")&&!(await uiConfirm("لم تُرفع صور بعد التنفيذ. هل تريد التسليم دون صور؟")))return;
-  const ac=($("mac")?.value||"").trim(),actual=ac===""?null:Number(ac);
+  const ac=($("mac")?.value||"").trim(),fin=mFin(t),actual=ac===""?(fin.actual_cost??null):Number(ac);
   if(actual!==null&&(!(actual>=0)||!isFinite(actual)))return uiAlert("التكلفة الفعلية غير صحيحة: لا تُقبل القيمة السالبة.");
   if(fs.length)await mUploadFiles(t,fs,"after");
-  await mEvent(t,"finance",JSON.stringify({actual_cost:actual,invoice_no:($("minv")?.value||"").trim()||null,payment_status:$("mpay")?.value||"unpaid",by:mMeName(),at:mNow()}));
-  await mUpd(id,{closed_at:mNow(),stage:"deliver",outcome:"done",receiver:rc,close_note:($("mrp")?.value||"").trim()||null},"سُلّم العمل إلى "+rc,["owner","pm"],"تم التسليم "+mNo(t),{body:t.branch+" · "+t.title,keep:true,toast:"تم التسليم ✔"});
+  await mEvent(t,"finance",JSON.stringify({actual_cost:actual,invoice_no:($("minv")?.value||"").trim()||fin.invoice_no||null,payment_status:$("mpay")?.value||fin.payment_status||"unpaid",by:mMeName(),at:mNow()}));
+  await mUpd(id,{closed_at:mNow(),stage:"deliver",outcome:"done",receiver:rc,close_note:($("mrp")?.value||"").trim()||t.close_note||null},"سُلّم العمل إلى "+rc,["owner","pm"],"تم التسليم "+mNo(t),{body:t.branch+" · "+t.title,keep:true,toast:"تم التسليم ✔"});
 })}
 async function mReopen(id){
   const t=mT(id);if(!t)return;
