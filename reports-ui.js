@@ -240,7 +240,7 @@ function exPrint(){
   const h=`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${E(fname(rep))}</title><link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet"><style>${CSS}@page{size:A4;margin:14mm}body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}thead{display:table-header-group}.xr h3{break-after:avoid}.xr .sec{break-inside:auto}</style></head><body><div class="xr">${hdr(rep)}${body(rep)}</div></body></html>`;
   const f=document.createElement("iframe");f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0";document.body.appendChild(f);
   const d=f.contentWindow.document;d.open();d.write(h);d.close();
-  setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(e){alert("تعذر فتح الطباعة")}setTimeout(()=>f.remove(),60000)},900);
+  setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(e){uiAlert("تعذر فتح الطباعة")}setTimeout(()=>f.remove(),60000)},900);
 }
 async function exPdf(){
   const rep=RP.rep;if(!rep||RP.pdfBusy)return;
@@ -275,7 +275,7 @@ async function exPdf(){
       if(i)doc.addPage();doc.addImage(cv.toDataURL("image/jpeg",.9),"JPEG",0,0,W,Hh);cv.width=cv.height=0;pg.remove();
     }
     msg("حفظ الملف…");saveBlob(doc.output("blob"),fname(rep)+".pdf");msg("تم إنشاء PDF ✔");
-  }catch(e){msg("");alert("تعذر إنشاء PDF: "+(e.message||e))}
+  }catch(e){msg("");uiAlert("تعذر إنشاء PDF: "+(e.message||e))}
   finally{if(root)root.remove();RP.pdfBusy=false}
 }
 
@@ -319,7 +319,7 @@ window.rptRun=async function(force){
 };
 window.rptPdf=exPdf;window.rptPrint=exPrint;window.rptCsv=exCsv;
 window.rptProj=async function(){
-  if(!RP.pid)return alert("اختر المشروع أولا");
+  if(!RP.pid)return uiAlert("اختر المشروع أولا");
   S.modal=null;await openP(RP.pid);if(typeof openReport==="function")openReport();
 };
 window.rptTypeSel=()=>`<select style="width:auto;margin:0" onchange="rptSet('type',this.value)">${TYPES.map(t=>`<option value="${t.k}" ${RP.type===t.k?"selected":""}>${t.ic} ${t.n}</option>`).join("")}</select>`;

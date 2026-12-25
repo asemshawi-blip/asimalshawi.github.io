@@ -172,6 +172,25 @@ let S={works:[],user:null,role:"none",projects:[],cur:null,tab:"notes",entries:[
 const $=id=>document.getElementById(id);
 const clamp=v=>Math.max(0,Math.min(100,parseInt(v)||0));
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+/* ===== نوافذ تأكيد/تنبيه/إدخال داخل الموقع (بديل confirm/alert/prompt) ===== */
+function uiDlg(msg,opt){opt=opt||{};return new Promise(res=>{
+  const ov=document.createElement("div");ov.className="modal";ov.style.zIndex=300;
+  ov.innerHTML='<div class="box" style="max-width:420px"><h3>'+esc(opt.title||"تأكيد")+'</h3><p style="white-space:pre-wrap;line-height:1.9">'+esc(msg)+'</p>'
+    +(opt.input?'<input id="uidlg_in" value="'+esc(opt.def||"")+'" style="width:100%">':"")
+    +'<div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="uidlg_ok" style="flex:1'+(opt.danger?';background:#dc2626':"")+'">'+esc(opt.ok||"موافق")+'</button>'
+    +(opt.cancel===false?"":'<button class="btn alt" id="uidlg_no" style="flex:1">'+esc(opt.no||"إلغاء")+'</button>')+'</div></div>';
+  document.body.appendChild(ov);
+  const done=v=>{ov.remove();res(v)};
+  ov.querySelector("#uidlg_ok").onclick=()=>done(opt.input?(ov.querySelector("#uidlg_in").value):true);
+  const no=ov.querySelector("#uidlg_no");if(no)no.onclick=()=>done(opt.input?null:false);
+  ov.addEventListener("click",e=>{if(e.target===ov)done(opt.input?null:false)});
+  const inp=ov.querySelector("#uidlg_in");if(inp){inp.focus();inp.select();inp.addEventListener("keydown",e=>{if(e.key==="Enter")ov.querySelector("#uidlg_ok").click()})}
+})}
+const uiConfirm=(m,o)=>uiDlg(m,Object.assign({title:"تأكيد",ok:"متابعة"},o||{}));
+const uiPrompt=(m,d)=>uiDlg(m,{title:"إدخال",input:true,def:d||"",ok:"حفظ"});
+function uiAlert(m){const d=document.createElement("div");d.className="mtoast";d.style.cssText+=";background:#991b1b;max-width:min(92vw,560px);text-align:center;white-space:pre-wrap;line-height:1.8";d.textContent=String(m);document.body.appendChild(d);setTimeout(()=>d.remove(),5200)}
+window.uiConfirm=uiConfirm;window.uiPrompt=uiPrompt;window.uiAlert=uiAlert;
+
 const stOpts=v=>Object.keys(ST).map(k=>`<option value="${k}" ${k===v?"selected":""}>${ST[k][0]}</option>`).join("");
 const fmt=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const daysBetween=(a,b)=>a&&b?Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/864e5):"";
@@ -235,7 +254,7 @@ async function boot(){
 /* ===== 4) البيانات والملفات ===== */
 async function load(){
   const {data,error}=await sb.from("projects").select("*").order("created_at",{ascending:false});
-  if(error)alert("تعذر تحميل المشاريع: "+error.message);
+  if(error)uiAlert("تعذر تحميل المشاريع: "+error.message);
   S.projects=(data||[]).filter(p=>p.ptype!=="maint"&&(!p.hidden||["owner","pm"].includes(S.role))).map(p=>({...p,status:ST[p.status]?p.status:"run"}));   // حالة "متأخر" القديمة تتحول لقيد التنفيذ
   render();
   await sign(S.projects.map(p=>p.cover_path));
@@ -269,7 +288,7 @@ async function up(pid,f,quiet){
   const ext=(f.name.split(".").pop()||"bin").toLowerCase().replace(/[^a-z0-9]/g,"")||"bin";
   const path=`${pid}/${crypto.randomUUID()}.${ext}`;
   let error;try{({error}=await sb.storage.from("media").upload(path,f,{contentType:f.type||"application/octet-stream"}))}catch(e){error=e}
-  if(error){if(quiet&&(!navigator.onLine||isNetErr(error)))return "NET";alert("فشل الرفع: "+error.message);return null}
+  if(error){if(quiet&&(!navigator.onLine||isNetErr(error)))return "NET";uiAlert("فشل الرفع: "+error.message);return null}
   return path;
 }
 async function loadE(){
@@ -319,22 +338,25 @@ const WTPLK=[
 const WTPLS={new:WTPL,kiosk:WTPLK,reno:WTPLR};
 async function loadW(){
   const {data,error}=await sb.from("work_items").select("*").eq("project_id",S.cur).order("sort");
-  if(error)alert(error.message);S.works=data||[];S.worksPid=S.cur;
+  if(error)uiAlert(error.message);S.works=data||[];S.worksPid=S.cur;
 }
 const wCalc=a=>{const w=a.reduce((x,i)=>x+Number(i.weight),0);return w?Math.round(a.reduce((x,i)=>x+i.weight*i.pct,0)/w):0};
 function wSync(p){if(S.works.length)p.progress=wCalc(S.works)}
 async function seedW(){
   const pj=S.projects.find(x=>x.id===S.cur),T=WTPLS[pj&&pj.ptype]||WTPL;
-  if(!confirm(pj&&pj.ptype==="reno"?"تحميل قالب مراحل الترميم؟":pj&&pj.ptype==="kiosk"?"تحميل قالب مراحل الكشك الجاهز من المصنع؟":"تحميل قالب مراحل الإنشاء؟"))return;
+  if(S.works.length&&!(await uiConfirm("يوجد "+S.works.length+" بند أعمال حالياً. تحميل القالب سيضيف بنود القالب إلى البنود الحالية دون حذفها، وقد يتجاوز مجموع الأوزان 100. هل تريد المتابعة؟",{title:"بنود موجودة",ok:"إضافة القالب"})))return;
+  if(!S.works.length&&!(await uiConfirm(pj&&pj.ptype==="reno"?"تحميل قالب مراحل الترميم؟":pj&&pj.ptype==="kiosk"?"تحميل قالب مراحل الكشك الجاهز من المصنع؟":"تحميل قالب مراحل الإنشاء؟")))return;
   let n=0;const rows=[];
   T.forEach(([ph,it])=>it.forEach(([name,weight])=>rows.push({project_id:S.cur,phase:ph,name,weight,sort:n++})));
-  const {error}=await sb.from("work_items").insert(rows);if(error)return alert(error.message);
+  const {error}=await sb.from("work_items").insert(rows);if(error)return uiAlert(error.message);
   await loadW();wSync(S.projects.find(x=>x.id===S.cur));render();
 }
 async function setW(id,v){
-  const {error}=await sb.from("work_items").update({pct:+v}).eq("id",id);if(error)return alert(error.message);
+  const {error}=await sb.from("work_items").update({pct:+v}).eq("id",id);if(error)return uiAlert(error.message);
   const i=S.works.find(x=>x.id===id);logA("work",`${i.name}: ${i.pct}% ← ${+v}%`);i.pct=+v;i.updated_at=new Date().toISOString();
-  wSync(S.projects.find(x=>x.id===S.cur));render();
+  wSync(S.projects.find(x=>x.id===S.cur));
+  await sb.from("projects").update({progress:wCalc(S.works)}).eq("id",S.cur);
+  render();
 }
 /* ===== أوزان البنود: المجموع المرجعي 100 نقطة ===== */
 const WTOT=100,r2=n=>Math.round(n*100)/100,wSum=a=>r2(a.reduce((x,i)=>x+Number(i.weight),0)),wFmt=n=>String(r2(n));
@@ -344,32 +366,32 @@ function wSplit(total,n){const base=Math.floor(total/n*100)/100,a=Array(n).fill(
 const wDone=async(msg)=>{await loadW();wSync(S.projects.find(x=>x.id===S.cur));S.wmsg={p:S.cur,t:msg};render();mToast(msg+" · "+wStatusText())};
 async function delW(id){
   const it=S.works.find(x=>x.id===id);if(!it)return;
-  if(!confirm(`حذف البند «${it.name}» (وزنه ${wFmt(it.weight)} نقطة)؟`))return;
+  if(!(await uiConfirm(`حذف البند «${it.name}» (وزنه ${wFmt(it.weight)} نقطة)؟`)))return;
   logA("work","حذف بند: "+it.name);
-  const {error}=await sb.from("work_items").delete().eq("id",id);if(error)return alert(error.message);
+  const {error}=await sb.from("work_items").delete().eq("id",id);if(error)return uiAlert(error.message);
   await wDone(`تم حذف «${it.name}» (وزنه ${wFmt(it.weight)})`);
 }
 async function setWt(id,v){
-  const i=S.works.find(x=>x.id===id),x=parseFloat(v);if(!i)return;if(!(x>=0)){alert("اكتب وزناً صحيحاً");return render()}
-  const {error}=await sb.from("work_items").update({weight:r2(x)}).eq("id",id);if(error){alert(error.message);return render()}
+  const i=S.works.find(x=>x.id===id),x=parseFloat(v);if(!i)return;if(!(x>=0)){uiAlert("اكتب وزناً صحيحاً");return render()}
+  const {error}=await sb.from("work_items").update({weight:r2(x)}).eq("id",id);if(error){uiAlert(error.message);return render()}
   logA("work",`وزن ${i.name}: ${i.weight} ← ${r2(x)}`);i.weight=r2(x);await wDone(`تم تعديل وزن «${i.name}»`);
 }
 async function renW(id){
-  const i=S.works.find(x=>x.id===id);if(!i)return;const n=prompt("اسم البند",i.name);if(n==null||!n.trim()||n.trim()===i.name)return;
-  const {error}=await sb.from("work_items").update({name:n.trim()}).eq("id",id);if(error)return alert(error.message);
+  const i=S.works.find(x=>x.id===id);if(!i)return;const n=(await uiPrompt("اسم البند",i.name));if(n==null||!n.trim()||n.trim()===i.name)return;
+  const {error}=await sb.from("work_items").update({name:n.trim()}).eq("id",id);if(error)return uiAlert(error.message);
   logA("work",`تعديل اسم بند: ${i.name} ← ${n.trim()}`);i.name=n.trim();render();
 }
 async function renP(k){
-  const f=[...new Set(S.works.map(x=>x.phase))][k];if(f==null)return;const n=prompt("اسم البند الرئيسي",f);if(n==null||!n.trim()||n.trim()===f)return;
-  const {error}=await sb.from("work_items").update({phase:n.trim()}).eq("project_id",S.cur).eq("phase",f);if(error)return alert(error.message);
+  const f=[...new Set(S.works.map(x=>x.phase))][k];if(f==null)return;const n=(await uiPrompt("اسم البند الرئيسي",f));if(n==null||!n.trim()||n.trim()===f)return;
+  const {error}=await sb.from("work_items").update({phase:n.trim()}).eq("project_id",S.cur).eq("phase",f);if(error)return uiAlert(error.message);
   logA("work",`تعديل اسم مرحلة: ${f} ← ${n.trim()}`);S.works.forEach(x=>{if(x.phase===f)x.phase=n.trim()});render();
 }
 async function scaleW(){
   const W=S.works,t=wSum(W);if(!t)return;
-  if(!confirm(`سيتم تعديل أوزان كل البنود بالتناسب ليصبح المجموع 100 (الحالي ${wFmt(t)}). متابعة؟`))return;
+  if(!(await uiConfirm(`سيتم تعديل أوزان كل البنود بالتناسب ليصبح المجموع 100 (الحالي ${wFmt(t)}). متابعة؟`)))return;
   const ws=W.map(i=>r2(i.weight*WTOT/t));ws[ws.length-1]=r2(ws[ws.length-1]+r2(WTOT-ws.reduce((a,b)=>a+b,0)));
   const r=await Promise.all(W.map((i,k)=>sb.from("work_items").update({weight:ws[k]}).eq("id",i.id)));
-  const er=r.find(q=>q.error);if(er)return alert(er.error.message);
+  const er=r.find(q=>q.error);if(er)return uiAlert(er.error.message);
   W.forEach((i,k)=>i.weight=ws[k]);logA("work","إعادة توزيع الأوزان لتصبح 100");await wDone("تم توزيع الأوزان لتصبح 100");
 }
 /* نموذج إضافة بند رئيسي + فروعه */
@@ -394,11 +416,11 @@ function wfRow(i,k,v){S.wf.rows[i][k]=v;wfPrev()}
 function wfAdd(){S.wf.rows.push({n:"",w:""});render()}
 function wfDel(i){S.wf.rows.splice(i,1);render()}
 async function addW(){
-  const f=wfInit(),ph=f.ph.trim();if(!ph)return alert("اكتب البند الرئيسي (المرحلة)");
-  const P=wfPlan();if(!P.items.length)return alert("أضف بنداً فرعياً واحداً على الأقل");
+  const f=wfInit(),ph=f.ph.trim();if(!ph)return uiAlert("اكتب البند الرئيسي (المرحلة)");
+  const P=wfPlan();if(!P.items.length)return uiAlert("أضف بنداً فرعياً واحداً على الأقل");
   let n=Math.max(-1,...S.works.map(x=>x.sort||0))+1;
   const rows=P.items.map(x=>({project_id:S.cur,phase:ph,name:x.n,weight:x.w,sort:n++}));
-  const {error}=await sb.from("work_items").insert(rows);if(error)return alert(error.message);
+  const {error}=await sb.from("work_items").insert(rows);if(error)return uiAlert(error.message);
   logA("work",`إضافة بند رئيسي: ${ph} (${rows.length} فرعي)`);S.wf=null;await wDone(`تمت إضافة «${ph}» و${rows.length} بند فرعي`);
 }
 async function moveP(i,d){
@@ -406,12 +428,12 @@ async function moveP(i,d){
   [ph[i],ph[j]]=[ph[j],ph[i]];let n=0;const ch=[];
   ph.forEach(f=>S.works.filter(x=>x.phase===f).forEach(x=>{if(x.sort!==n)ch.push([x,n]);n++}));
   const r=await Promise.all(ch.map(([x,k])=>sb.from("work_items").update({sort:k}).eq("id",x.id)));
-  const er=r.find(q=>q.error);if(er)return alert(er.error.message);
+  const er=r.find(q=>q.error);if(er)return uiAlert(er.error.message);
   ch.forEach(([x,k])=>x.sort=k);S.works.sort((a,b)=>a.sort-b.sort);render();
 }
 function worksHtml(p){
   const ed=["owner","pm","contr","site"].includes(S.role),adm=["owner","pm"].includes(S.role),W=S.works;
-  if(!W.length)return `<div class="empty">لم تُحدد مراحل الأعمال لهذا المشروع بعد</div>${adm?`<button class="btn" onclick="seedW()">تحميل مراحل المشروع الجاهزة</button>`:""}`;
+  if(!W.length){const f0=wfInit();return `<div class="empty">لم تُحدد مراحل الأعمال لهذا المشروع بعد</div>${adm?`<button class="btn" onclick="seedW()">تحميل مراحل المشروع الجاهزة</button><div class="box" style="margin-top:12px"><b>أو إضافة بند رئيسي يدوياً وبنوده الفرعية</b><input id="wph" placeholder="البند الرئيسي (المرحلة)" value="${esc(f0.ph)}" oninput="S.wf.ph=this.value"><input type="number" min="0" step="any" placeholder="وزن البند الرئيسي بالنقاط (اختياري)" value="${esc(f0.pw)}" oninput="S.wf.pw=this.value;wfPrev()"><div class="lbl" style="margin:8px 0 2px">البنود الفرعية — اترك الوزن فارغاً ليُحسب تلقائياً</div>${f0.rows.map((r,i)=>`<div style="display:flex;gap:6px;align-items:center"><input style="flex:1;margin:4px 0" placeholder="البند الفرعي" value="${esc(r.n)}" oninput="wfRow(${i},'n',this.value)"><input type="number" min="0" step="any" style="width:90px;margin:4px 0" placeholder="تلقائي" value="${esc(r.w)}" oninput="wfRow(${i},'w',this.value)">${f0.rows.length>1?`<button class="sm del" style="margin:0" onclick="wfDel(${i})">✕</button>`:""}</div>`).join("")}<div id="wfPrev" class="lbl">${wfPrevHtml()}</div><button class="sm" onclick="wfAdd()">＋ فرع آخر</button> <button class="btn" onclick="addW()">حفظ البند</button></div>`:""}`}
   const ph=[...new Set(W.map(i=>i.phase))],tot=W.reduce((x,i)=>x+Number(i.weight),0),dn=W.filter(i=>i.pct===100).length;
   const opts=v=>[0,10,20,30,40,50,60,70,80,90,100].map(n=>`<option ${n===v?"selected":""} value="${n}">${n}%</option>`).join("");
   const {d}=wStatus(),msg=S.wmsg&&S.wmsg.p===S.cur?S.wmsg.t:"";
@@ -448,16 +470,16 @@ async function checkPush(){
 }
 async function enablePush(){
   const ios=/iPhone|iPad|iPod/.test(navigator.userAgent),st=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
-  if(ios&&!st)return alert("في الآيفون: افتح الموقع من Safari ← مشاركة ← إضافة إلى الشاشة الرئيسية، ثم افتح التطبيق من الشاشة الرئيسية وفعّل الإشعارات");
-  if(!("PushManager" in window))return alert("هذا المتصفح لا يدعم الإشعارات");
-  if(VAPID_PUBLIC.startsWith("PUT_"))return alert("مفتاح الإشعارات غير مضبوط بعد");
+  if(ios&&!st)return uiAlert("في الآيفون: افتح الموقع من Safari ← مشاركة ← إضافة إلى الشاشة الرئيسية، ثم افتح التطبيق من الشاشة الرئيسية وفعّل الإشعارات");
+  if(!("PushManager" in window))return uiAlert("هذا المتصفح لا يدعم الإشعارات");
+  if(VAPID_PUBLIC.startsWith("PUT_"))return uiAlert("مفتاح الإشعارات غير مضبوط بعد");
   try{
-    if(await Notification.requestPermission()!=="granted")return alert("لم يتم السماح بالإشعارات. فعّلها من إعدادات الموقع في المتصفح");
+    if(await Notification.requestPermission()!=="granted")return uiAlert("لم يتم السماح بالإشعارات. فعّلها من إعدادات الموقع في المتصفح");
     const reg=await navigator.serviceWorker.ready;
     const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(VAPID_PUBLIC)});
     const {error}=await pushSave(sub);if(error)throw error;
-    S.pushOn=true;render();alert("تم تفعيل الإشعارات على هذا الجهاز")
-  }catch(e){alert("تعذر تفعيل الإشعارات: "+(e.message||e))}
+    S.pushOn=true;render();uiAlert("تم تفعيل الإشعارات على هذا الجهاز")
+  }catch(e){uiAlert("تعذر تفعيل الإشعارات: "+(e.message||e))}
 }
 async function deepLink(p,t){
   const q=new URLSearchParams(location.search);p=p||q.get("p");t=t||q.get("t");
@@ -543,9 +565,9 @@ function fileHtml(e){
 async function reqSiteUpd(id){
   if(!["owner","pm"].includes(S.role))return;
   const p=S.projects.find(x=>x.id===id);if(!p)return;
-  if(!p.site_manager&&!p.site_phone)return alert("لا يوجد مدير موقع محدد لهذا المشروع. أضفه من «تعديل المشروع».");
+  if(!p.site_manager&&!p.site_phone)return uiAlert("لا يوجد مدير موقع محدد لهذا المشروع. أضفه من «تعديل المشروع».");
   const {error}=await sb.rpc("maint_notify",{p_project:p.id,p_ticket:null,p_roles:["site"],p_title:"🔔 مطلوب تحديث المشروع · "+p.name,p_body:("يرجى تحديث نسبة الإنجاز وإضافة آخر المستجدات والصور للمشروع «"+p.name+"»").slice(0,200)});
-  if(error)return alert("تعذر إرسال الإشعار: "+error.message);
+  if(error)return uiAlert("تعذر إرسال الإشعار: "+error.message);
   logA("work","طلب تحديث من مدير الموقع");
   mToast("تم إشعار مدير الموقع بطلب تحديث المشروع");
 }
@@ -849,7 +871,7 @@ async function rpChoosePhotoStages(b){
   const cfg=rpReadCfg(),p=S.projects.find(x=>x.id===S.cur);if(!p)return;
   if(b){b.disabled=true;b.textContent="تحميل الصور والمراحل…"}
   try{const d=await rpData(p,cfg);S.rep={...S.rep,...cfg,photoList:d.pics,phaseOptions:[...new Set((d.works||[]).map(x=>x.phase).filter(Boolean))],stageByPhoto:S.rep.stageByPhoto||{}};render()}
-  catch(e){alert("تعذر تحميل صور الفترة: "+(e.message||e));if(b){b.disabled=false;b.textContent="ربط صور الفترة بالمراحل"}}
+  catch(e){uiAlert("تعذر تحميل صور الفترة: "+(e.message||e));if(b){b.disabled=false;b.textContent="ربط صور الفترة بالمراحل"}}
 }
 function rpCheck(cfg){
   if(!cfg.full){if(!cfg.from||!cfg.to)return "حدد تاريخ البداية وتاريخ النهاية";if(cfg.from>cfg.to)return "تاريخ البداية بعد تاريخ النهاية"}
@@ -857,10 +879,10 @@ function rpCheck(cfg){
   return "";
 }
 async function rpRun(){
-  const cfg=rpReadCfg(),er=rpCheck(cfg);if(er)return alert(er);
+  const cfg=rpReadCfg(),er=rpCheck(cfg);if(er)return uiAlert(er);
   S.rep={...cfg,phase:"busy"};RP.cancel=false;render();
   try{await rpBuild(cfg)}
-  catch(e){S.rep={...cfg,phase:"form"};if(e.message!=="cancel")alert("تعذر إنشاء التقرير: "+(e.message||e));render()}
+  catch(e){S.rep={...cfg,phase:"form"};if(e.message!=="cancel")uiAlert("تعذر إنشاء التقرير: "+(e.message||e));render()}
 }
 async function rpBuild(cfg){
   const step=(pct,msg)=>{if(RP.cancel)throw new Error("cancel");const b=$("rpbar"),m=$("rpmsg");if(b)b.style.width=pct+"%";if(m)m.textContent=msg};
@@ -935,7 +957,7 @@ async function rpShareFile(blob,name){
     try{await navigator.share(t());return}
     catch(e){if(e&&e.name==="AbortError")return;last=e}
   }
-  alert("تعذرت المشاركة"+(last?" ("+(last.name||"")+(last.message?": "+last.message:"")+")":"")+".\nاستخدم «تحميل» ثم شارك الملف من تطبيق الملفات.");
+  uiAlert("تعذرت المشاركة"+(last?" ("+(last.name||"")+(last.message?": "+last.message:"")+")":"")+".\nاستخدم «تحميل» ثم شارك الملف من تطبيق الملفات.");
 }
 async function rpShare(){return rpShareFile(RP.blob,S.rep.name)}
 async function mRepShare(){const r=MT.rep;if(r&&r.blob)return rpShareFile(r.blob,r.name)}
@@ -1237,31 +1259,45 @@ async function peSave(id){
   const {data,error}=await sb.from("entries").update(upd).eq("id",id).select("id");
   if(error||!data||!data.length){
     btn.disabled=false;btn.textContent="حفظ التعديل";
-    return alert((error?error.message:"ما تم الحفظ (لا توجد صلاحية تعديل).")+"\nإذا استمرت المشكلة: شغّل ملفي photo-phases.sql و photo-work-link.sql في Supabase ثم أعد المحاولة.");
+    return uiAlert((error?error.message:"ما تم الحفظ (لا توجد صلاحية تعديل).")+"\nإذا استمرت المشكلة: شغّل ملفي photo-phases.sql و photo-work-link.sql في Supabase ثم أعد المحاولة.");
   }
   logA("entry","تعديل صورة"+(t?" ← "+PHT[t][0]:"")+(ref?" (مع مقابلة)":""));
   S.pe=null;S.peSel=null;await loadE();render();
 }
 async function toggleHide(){
   const p=S.projects.find(x=>x.id===S.cur);if(!p)return;const h=!p.hidden;
-  if(!confirm(h?"إخفاء المشروع من الواجهة؟ لن يظهر إلا لك.":"إظهار المشروع لجميع المصرّح لهم؟"))return;
+  if(!(await uiConfirm(h?"إخفاء المشروع من الواجهة؟ لن يظهر إلا لك.":"إظهار المشروع لجميع المصرّح لهم؟")))return;
   const {error}=await sb.from("projects").update({hidden:h}).eq("id",p.id);
-  if(error)return alert("تعذر التحديث: "+error.message+"\nتأكد من تشغيل hide_projects.sql في Supabase");
+  if(error)return uiAlert("تعذر التحديث: "+error.message+"\nتأكد من تشغيل hide_projects.sql في Supabase");
   p.hidden=h;logA("project",h?"إخفاء المشروع":"إظهار المشروع",p.id);render();mToast(h?"تم إخفاء المشروع":"تم إظهار المشروع ✔");
 }
 async function saveProj(){
-  const name=$("mn").value.trim();if(!name)return alert("اكتب اسم المشروع");
+  const name=$("mn").value.trim();if(!name)return uiAlert("اكتب اسم المشروع");
   const s=$("mb").value,d=$("md").value;
-  if(s&&d&&d<s)return alert("تاريخ التسليم قبل تاريخ البداية");
+  if(s&&d&&d<s)return uiAlert("تاريخ التسليم قبل تاريخ البداية");
   const pp=normP($("mpp").value),cp=normP($("mcp").value),ap=normP($("map").value),sp=normP($("msp").value),co=normP($("mcph").value);
-  if(($("mpp").value.trim()&&!pp)||($("mcp").value.trim()&&!cp)||($("map").value.trim()&&!ap)||($("msp").value.trim()&&!sp)||($("mcph").value.trim()&&!co))return alert("رقم الجوال غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9655XXXXXXX");
+  if(($("mpp").value.trim()&&!pp)||($("mcp").value.trim()&&!cp)||($("map").value.trim()&&!ap)||($("msp").value.trim()&&!sp)||($("mcph").value.trim()&&!co))return uiAlert("رقم الجوال غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9655XXXXXXX");
   const mapUrl=$("mmapurl").value.trim();
-  const row={name,loc:$("ml").value.trim(),map_url:mapUrl||null,contractor_name:$("mct").value.trim()||null,site_manager:$("msm").value.trim()||null,site_phone:sp||null,coord_name:$("mcn").value.trim()||null,coord_phone:co||null,pm_name:$("mpn").value.trim()||null,pm_phone:pp||null,contractor_phone:cp||null,area_name:$("mam").value.trim()||null,area_phone:ap||null,ptype:$("mty").value,status:$("ms").value,progress:clamp($("mp").value),start_date:s||null,due:d||null,price:$("mpr").value===""?null:Number($("mpr").value)};
+  /* تحقق صارم: سعر/نسبة/تكرار/متطلبات المراحل */
+  const priceRaw=$("mpr").value.trim(),price=priceRaw===""?null:Number(priceRaw);
+  if(price!==null&&(!(price>=0)||!isFinite(price)))return uiAlert("السعر غير صحيح: لا يُقبل السعر السالب.");
+  const progRaw=$("mp").value.trim(),progNum=Number(progRaw);
+  if(progRaw!==""&&(!(progNum>=0&&progNum<=100)||!isFinite(progNum)))return uiAlert("نسبة الإنجاز يجب أن تكون بين 0 و100.");
+  const curId=S.modal==="edit"?S.cur:null;
+  const dup=S.projects.find(x=>x.id!==curId&&(x.name||"").trim()===name);
+  if(dup&&!(await uiConfirm("يوجد مشروع آخر بالاسم نفسه «"+name+"». هل تريد الحفظ رغم التكرار؟",{title:"اسم مكرر",ok:"حفظ رغم التكرار"})))return;
+  const status=$("ms").value;
+  if(status==="run"&&(!s||!d||!$("msm").value.trim()))return uiAlert("قبل الانتقال إلى «قيد التنفيذ» يجب إدخال تاريخ البداية وتاريخ التسليم ومدير الموقع.");
+  let works=[];
+  if(curId){const {data:wd}=await sb.from("work_items").select("weight,pct").eq("project_id",curId);works=wd||[]}
+  const hasWorks=works.length>0,calcProg=hasWorks?wCalc(works):clamp(progRaw);
+  if(status==="done"&&(!hasWorks||calcProg<100))return uiAlert("لا يمكن تسليم المشروع: يجب وجود بنود أعمال وأن تبلغ نسبة الإنجاز المحسوبة منها 100%.");
+  const row={name,loc:$("ml").value.trim(),map_url:mapUrl||null,contractor_name:$("mct").value.trim()||null,site_manager:$("msm").value.trim()||null,site_phone:sp||null,coord_name:$("mcn").value.trim()||null,coord_phone:co||null,pm_name:$("mpn").value.trim()||null,pm_phone:pp||null,contractor_phone:cp||null,area_name:$("mam").value.trim()||null,area_phone:ap||null,ptype:$("mty").value,status,progress:calcProg,start_date:s||null,due:d||null,price};
   {const oo=S.modal==="edit"?S.projects.find(x=>x.id===S.cur):null,hv=$("mhid")?$("mhid").checked:null;if(hv!==null&&hv!==!!(oo&&oo.hidden))row.hidden=hv}
   $("mbtn").disabled=true;$("mbtn").textContent="جاري الحفظ...";
   const q=S.modal==="edit"?sb.from("projects").update(row).eq("id",S.cur):sb.from("projects").insert(row);
   const {data,error}=await q.select().single();
-  if(error){alert(error.message);return modal(null)}
+  if(error){uiAlert(error.message);return modal(null)}
   const f=$("mc").files[0];
   if(f){const path=await up(data.id,f);if(path)await sb.from("projects").update({cover_path:path}).eq("id",data.id)}
   {const o=S.modal==="edit"?S.projects.find(x=>x.id===S.cur):null,ch=[];
@@ -1288,23 +1324,23 @@ async function quoteFiles(col,id){
 }
 async function delProj(){
   const id=S.cur,p=S.projects.find(x=>x.id===id);if(!p||delProj.b)return;
-  if(!confirm("حذف المشروع «"+p.name+"» نهائياً مع كل صوره وملفاته من التخزين؟\nلا يمكن التراجع."))return;
+  if(!(await uiConfirm("حذف المشروع «"+p.name+"» نهائياً مع كل صوره وملفاته من التخزين؟\nلا يمكن التراجع.")))return;
   delProj.b=1;
   try{
     /* 1) نجمع كل مسارات الملفات: السجلات + الغلاف + عروض الأسعار + أي ملف داخل مجلد المشروع في التخزين */
     const paths=[];
-    for(let o=0;;o+=1000){const {data,error}=await sb.from("entries").select("file_path").eq("project_id",id).not("file_path","is",null).range(o,o+999);if(error)return alert(error.message);(data||[]).forEach(e=>paths.push(e.file_path));if(!data||data.length<1000)break}
+    for(let o=0;;o+=1000){const {data,error}=await sb.from("entries").select("file_path").eq("project_id",id).not("file_path","is",null).range(o,o+999);if(error)return uiAlert(error.message);(data||[]).forEach(e=>paths.push(e.file_path));if(!data||data.length<1000)break}
     if(p.cover_path)paths.push(p.cover_path);
     paths.push(...await quoteFiles("project_id",id));
     try{paths.push(...await listFolder(id))}catch(e){}
     /* 2) نحذف المشروع من قاعدة البيانات أولاً، فإن رُفض لا نلمس الملفات */
     const {data:del,error}=await sb.from("projects").delete().eq("id",id).select("id");
-    if(error)return alert(error.message);
-    if(!del||!del.length)return alert("ما انحذف المشروع: لا توجد صلاحية حذف.");
+    if(error)return uiAlert(error.message);
+    if(!del||!del.length)return uiAlert("ما انحذف المشروع: لا توجد صلاحية حذف.");
     /* 3) نحذف الملفات من التخزين نهائياً */
     const r=await rmFiles(paths);
     S.cur=null;S.modal=null;
-    if(r.err)alert("حُذف المشروع من القاعدة، لكن تعذر حذف بعض ملفاته من التخزين ("+r.err+").\nافتح «🧹 المساحة» لحذف المتبقي.");
+    if(r.err)uiAlert("حُذف المشروع من القاعدة، لكن تعذر حذف بعض ملفاته من التخزين ("+r.err+").\nافتح «🧹 المساحة» لحذف المتبقي.");
     else mToast("تم حذف المشروع وكل ملفاته نهائياً"+(r.total?" ("+r.total+" ملف)":""));
     await load();
   }finally{delProj.b=0}
@@ -1331,6 +1367,39 @@ const mWho=t=>{if(t.closed_at)return"";const s=mStg(t);if(s==="cost"&&t.mgmt_sta
 const mMine=t=>{const w=mWho(t);return !!w&&w!=="mgmt"&&(w==="pm"?mAdm():S.role===w)};
 const mCan=t=>{const w=mWho(t);return !!w&&w!=="mgmt"&&(mAdm()||S.role===w)};
 const mCost=t=>t.cost_total!=null&&t.cost_total!==""?t.cost_total:(MT.q[t.id]?MT.q[t.id].total:null);
+/* البيانات المالية وسجل التدقيق تُحفظ كأحداث JSON في mnt_events دون تغيير مخطط قاعدة البيانات */
+const mFin=t=>{const L=MT.e.filter(e=>String(e.ticket_id)===String(t.id)&&e.kind==="finance");if(!L.length)return{};try{return JSON.parse(L[L.length-1].body||"{}")}catch(e){return{}}};
+const MPAY={unpaid:"غير مسدد",partial:"مسدد جزئيًا",paid:"مسدد"};
+function mFinHtml(t){const f=mFin(t),est=mCost(t),act=f.actual_cost;
+  const rows=(est!=null&&est!==""?`<div class="row"><span>التكلفة التقديرية</span><b>${money(est)} ر.س</b></div>`:"")
+    +(act!=null&&act!==""?`<div class="row"><span>التكلفة الفعلية</span><b>${money(act)} ر.س</b></div>`:"")
+    +(est!=null&&act!=null&&est!==""&&act!==""?`<div class="row"><span>الفرق (فعلي − تقديري)</span><b style="color:${act-est>0?"#dc2626":"#16a34a"}">${money(act-est)} ر.س</b></div>`:"")
+    +(f.invoice_no?`<div class="row"><span>رقم الفاتورة</span><b>${esc(f.invoice_no)}</b></div>`:"")
+    +(f.payment_status?`<div class="row"><span>حالة السداد</span><b>${MPAY[f.payment_status]||esc(f.payment_status)}</b></div>`:"");
+  const form=mAdm()?`<label class="lbl">التكلفة الفعلية (ر.س)</label><input id="mfac" type="number" min="0" step="any" value="${esc(act??"")}">
+  <label class="lbl">رقم الفاتورة</label><input id="mfinv" value="${esc(f.invoice_no||"")}">
+  <label class="lbl">حالة السداد</label><select id="mfpay">${Object.keys(MPAY).map(k=>`<option value="${k}" ${f.payment_status===k?"selected":""}>${MPAY[k]}</option>`).join("")}</select>
+  <button class="btn alt" style="width:100%" onclick="mFinSave('${t.id}')">حفظ البيانات المالية</button>`:"";
+  return `<details class="mdt" ${t.closed_at?"open":""}><summary>💰 البيانات المالية</summary>${rows||'<div class="lbl">لا توجد بيانات مالية مسجلة بعد.</div>'}${form}</details>`}
+async function mFinSave(id){await mOnce(async()=>{const t=mT(id);if(!t)return;
+  const ac=($("mfac")?.value||"").trim(),actual=ac===""?null:Number(ac);
+  if(actual!==null&&(!(actual>=0)||!isFinite(actual)))return uiAlert("التكلفة الفعلية غير صحيحة: لا تُقبل القيمة السالبة.");
+  const f={actual_cost:actual,invoice_no:($("mfinv")?.value||"").trim()||null,payment_status:$("mfpay")?.value||"unpaid",by:mMeName(),at:mNow()};
+  if(!await mEvent(t,"finance",JSON.stringify(f)))return;
+  await loadM();render();mToast("تم حفظ البيانات المالية ✔")})}
+function mStageLogHtml(t){
+  const L=MT.e.filter(e=>String(e.ticket_id)===String(t.id)&&e.kind==="stage").slice().sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+  if(!L.length)return "";
+  const dur=(a,b)=>{const h=(new Date(b)-new Date(a))/36e5;return h<1?"أقل من ساعة":h<24?Math.floor(h)+" ساعة":Math.floor(h/24)+" يوم و"+Math.floor(h%24)+" ساعة"};
+  const rows=L.map((e,i)=>`<tr><td>${esc(e.body||"")}</td><td>${esc(e.author_role||"")}</td><td>${dfmt(e.created_at)} ${tfmt?tfmt(e.created_at):""}</td><td>${i<L.length-1?dur(e.created_at,L[i+1].created_at):(t.closed_at?"—":dur(e.created_at,mNow())+" حتى الآن")}</td></tr>`).join("");
+  return `<details class="mdt"><summary>🕘 سجل المراحل (${L.length})</summary><div style="overflow:auto"><table class="mtb"><tr style="font-weight:700"><td>الحدث</td><td>الدور</td><td>الوقت</td><td>المدة حتى التالي</td></tr>${rows}</table></div></details>`}
+function mAuditHtml(t){
+  const L=MT.e.filter(e=>String(e.ticket_id)===String(t.id)&&e.kind==="audit");
+  if(!L.length)return "";
+  const rows=L.map(e=>{let a={};try{a=JSON.parse(e.body||"{}")}catch(x){}
+    return `<div class="mrep"><b>${esc(a.by||e.author_role||"")} · ${dfmt(e.created_at)}</b><div class="mpre">السبب: ${esc(a.reason||"-")}\n${esc((a.changes||[]).join("\n"))}</div></div>`}).join("");
+  return `<details class="mdt"><summary>🧾 سجل تدقيق التعديلات (${L.length})</summary>${rows}</details>`}
+
 /* من اعتمد التكلفة: مدير المشروع/المالك (cost_ok_by) أو الإدارة (mgmt_by) */
 const mApprover=t=>{if(t.mgmt_status==="approved")return{n:pmNm(t.mgmt_by||t.cost_ok_by||"",t.pm_name,t.cost_ok_role||"الإدارة"),r:t.cost_ok_role||"الإدارة",at:t.mgmt_at||t.cost_ok_at};if(t.cost_ok_at)return{n:pmNm(t.cost_ok_by||"",t.pm_name,t.cost_ok_role||"مدير المشروع"),r:t.cost_ok_role||"مدير المشروع",at:t.cost_ok_at};return null};
 const mApprTxt=t=>{const a=mApprover(t);return a?(a.n?esc(a.n)+" · ":"")+esc(a.r)+" · "+dfmt(a.at):""};
@@ -1340,7 +1409,7 @@ const mMeName=()=>(S.me&&S.me.name)||(["owner","pm"].includes(S.role)?"مدير 
 const pmNm=(v,pn,role)=>{v=String(v||"");if(!v||!/^[A-Za-z0-9._\-]+$/.test(v.trim()))return v;if(role&&!/^مدير (ال)?مشروع$/.test(String(role).trim()))return v;return pn||"مدير المشروع"};
 const rqName=p=>(p&&p.pm_name)||mMeName();
 const mAge=t=>{const h=(Date.now()-new Date(t.stage_at||t.created_at))/36e5;return h<1?"الآن":h<24?"منذ "+Math.floor(h)+" ساعة":"منذ "+Math.floor(h/24)+" يوم"};
-const mErr=e=>{const m=(e&&e.message)||String(e||"");alert(/column|schema cache/i.test(m)?(/\bhidden\b/i.test(m)?"شغّل hide_projects.sql في Supabase أولاً.":/contractor_phone/i.test(m)?"شغّل supabase/maintenance_contractor_phone.sql في Supabase أولاً.":(/cost_ok_by|cost_ok_role|mgmt_by|rq_/.test(m)?"يلزم تشغيل ملف reno_approvals.sql في Supabase أولاً.":"يلزم تشغيل ملف maintenance_v2.sql في Supabase أولاً."))+"\n\n"+m:m)};
+const mErr=e=>{const m=(e&&e.message)||String(e||"");uiAlert(/column|schema cache/i.test(m)?(/\bhidden\b/i.test(m)?"شغّل hide_projects.sql في Supabase أولاً.":/contractor_phone/i.test(m)?"شغّل supabase/maintenance_contractor_phone.sql في Supabase أولاً.":(/cost_ok_by|cost_ok_role|mgmt_by|rq_/.test(m)?"يلزم تشغيل ملف reno_approvals.sql في Supabase أولاً.":"يلزم تشغيل ملف maintenance_v2.sql في Supabase أولاً."))+"\n\n"+m:m)};
 const mCover=t=>{
   if(!MT._cv||MT._cvE!==MT.e||MT._cvN!==MT.e.length){MT._cv=new Map();for(const e of MT.e)if(e.file_path&&(e.file_type||"").startsWith("image")&&!MT._cv.has(e.ticket_id))MT._cv.set(e.ticket_id,e.file_path);MT._cvE=MT.e;MT._cvN=MT.e.length}
   return MT._cv.get(t.id)||null};
@@ -1372,15 +1441,15 @@ function mPush(t,title,body,roles){if(t&&t.hidden)return;try{sb.rpc("maint_notif
 async function mRequestSiteUpdate(id){
   if(!mAdm())return;
   const t=mT(id);if(!t)return;
-  if(!t.assignee_id&&!t.assignee)return alert("لا يوجد مدير موقع معيّن لهذا الطلب.");
+  if(!t.assignee_id&&!t.assignee)return uiAlert("لا يوجد مدير موقع معيّن لهذا الطلب.");
   const {error}=await sb.rpc("maint_notify",{p_project:"",p_ticket:t.id,p_roles:["site"],p_title:"🔔 مطلوب تحديث طلب الصيانة "+mNo(t),p_body:"يرجى تحديث حالة الطلب: "+(t.branch||"")+" · "+(t.title||"")});
-  if(error)return alert("تعذر إرسال الإشعار: "+error.message);
+  if(error)return uiAlert("تعذر إرسال الإشعار: "+error.message);
   mToast("تم إشعار مدير الموقع بطلب تحديث الحالة");
 }
 async function mEvent(t,kind,body,phase,file){
   const row={ticket_id:t.id,kind,phase:phase||null,body:body||null,author_role:ROLES[S.role]};
   if(file){row.file_path=file.path;row.file_type=file.type}
-  const {error}=await sb.from("mnt_events").insert(row);if(error)alert(error.message);return !error;
+  const {error}=await sb.from("mnt_events").insert(row);if(error)uiAlert(error.message);return !error;
 }
 /* تحديث الطلب: يحفظ، يشعر الأدوار المعنية، يعيد التحميل، ويغلق النافذة (إلا إذا keep) */
 async function mUpd(id,patch,ev,roles,pt,o){
@@ -1388,14 +1457,14 @@ async function mUpd(id,patch,ev,roles,pt,o){
   if(patch.stage&&patch.stage!==t.stage)patch.stage_at=mNow();
   const {error}=await sb.from("mnt_requests").update(patch).eq("id",id);
   if(error){mErr(error);return false}
-  if(ev)await mEvent(t,"stage",ev);
+  if(ev)await mEvent(t,"stage",ev+" · "+mMeName());
   if(roles&&roles.length)mPush(t,pt||("صيانة "+mNo(t)),o.body||ev,roles);
   await loadM();if(!o.keep)S.modal=null;render();if(o.toast)mToast(o.toast);return true;
 }
 async function mUploadFiles(t,fs,phase,note){
   let n=0;
   for(const f of fs){
-    if((f.type||"").startsWith("video/")){alert("الفيديو غير متاح في الصيانة");continue}
+    if((f.type||"").startsWith("video/")){uiAlert("الفيديو غير متاح في الصيانة");continue}
     const path=await up("maint",f);if(!path)continue;
     if(await mEvent(t,"photo",note||null,phase,{path,type:f.type||"image/jpeg"}))n++;
   }
@@ -1431,12 +1500,12 @@ function mNewHtml(){
 }
 async function mCreate(){await mOnce(async()=>{
   const br=$("nbr").value.trim(),title=$("ntt").value.trim(),ds=$("nds").value.trim(),as=$("nas").value,site=MT.sm.find(x=>String(x.user_id)===String(as)),cpv=$("ncp")?.value.trim()||"",cpn=normP(cpv);
-  if(!br)return alert("اكتب اسم الفرع");if(!title)return alert("اكتب المشكلة");if(!site)return alert("اختر مدير الموقع");if(cpv&&!cpn)return alert("رقم جوال المقاول غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9665XXXXXXXX");
+  if(!br)return uiAlert("اكتب اسم الفرع");if(!title)return uiAlert("اكتب المشكلة");if(!site)return uiAlert("اختر مدير الموقع");if(cpv&&!cpn)return uiAlert("رقم جوال المقاول غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9665XXXXXXXX");
   const b=$("nbt");b.disabled=true;b.textContent="جاري الإرسال...";
   const urgent=$("nur").checked;
   const row={branch:br,title,descr:ds||title,category:"other",priority:urgent?"urgent":"normal",place:null,created_by:S.user.id,created_by_role:ROLES[S.role],stage:"new",assignee_id:site.user_id,assignee:site.name,pm_name:($("npm")?.value||"").trim()||mMeName()};
   if($("nhid")&&$("nhid").checked)row.hidden=true; if(cpn)row.contractor_phone=cpn; const amv=($("nam")?.value||"").trim(),apv=($("nap")?.value||"").trim(),apn=normP(apv),mpv=($("nmp")?.value||"").trim();
-  if(apv&&!apn){b.disabled=false;b.textContent="إرسال الطلب";return alert("رقم جوال مدير المنطقة غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9665XXXXXXXX")}
+  if(apv&&!apn){b.disabled=false;b.textContent="إرسال الطلب";return uiAlert("رقم جوال مدير المنطقة غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9665XXXXXXXX")}
   if(amv)row.area_name=amv;if(apn)row.area_phone=apn;if(mpv)row.map_url=mpv;
   const {data,error}=await sb.from("mnt_requests").insert(row).select().single();
   if(error){mErr(error);b.disabled=false;b.textContent="إرسال الطلب";return}
@@ -1462,7 +1531,7 @@ const mShareText=t=>`طلب اعتماد تكلفة صيانة ${mNo(t)}\n${t.br
 async function mShare(id){
   const t=mT(id),tx=mShareText(t);
   if(navigator.share){try{await navigator.share({text:tx});return}catch(e){if(e&&e.name==="AbortError")return}}
-  try{await navigator.clipboard.writeText(tx);mToast("نُسخ الرابط")}catch(e){prompt("انسخ الرابط",mLink(t))}
+  try{await navigator.clipboard.writeText(tx);mToast("نُسخ الرابط")}catch(e){(await uiPrompt("انسخ الرابط",mLink(t)))}
 }
 function mClosed(t){
   const ok=t.outcome==="done";
@@ -1502,7 +1571,7 @@ function mStageBody(t){
       const CN=[...new Set(MT.t.map(x=>x.contractor).filter(Boolean))];
       h=(can?`<div class="mcostbox"><span>التكلفة المعتمدة</span><b>${money(mCost(t))} ر.س</b></div>${mApprover(t)?`<div class="lbl">✅ اعتمدها: ${mApprTxt(t)}</div>`:""}<label class="lbl">اسم المقاول *</label><input id="mct" list="mctl" value="${esc(t.contractor||"")}" placeholder="اسم المقاول أو الفني"><datalist id="mctl">${CN.map(c=>`<option value="${esc(c)}">`).join("")}</datalist><label class="lbl">مدة العمل *</label><div class="mdur"><input id="mq" type="number" inputmode="decimal" min="0" step="any" placeholder="3"><select id="mu"><option value="d">يوم</option><option value="h">ساعة</option></select></div>${big("▶ بدء العمل",`mExecStart('${id}')`)}`:wait);
     }else{
-      h=`<div class="hlq"><b>المقاول:</b> ${esc(t.contractor||"-")} · <b>المدة:</b> ${mDur(t)} · <b>بدأ:</b> ${dfmt(t.started_at)}</div>`+(can?`<label class="lbl">صور بعد التنفيذ *</label><input id="mfl" type="file" accept="image/*" multiple class="mfile">${mPics(id,["after"])}<label class="lbl">اسم المستلم *</label><input id="mrc" value="${esc(t.receiver||"")}" placeholder="اسم من استلم العمل"><label class="lbl">تقرير الإنجاز (اختياري)</label><textarea id="mrp" rows="3" oninput="MT.cr=this.value;MT.crId='${id}'" placeholder="اكتب ملخص ما تم تنفيذه إن رغبت">${esc(MT.crId===id&&MT.cr!=null?MT.cr:(t.close_note||""))}</textarea>${big("✔ تم التسليم",`mDeliver('${id}')`,"#16a34a")}`:wait);
+      h=`<div class="hlq"><b>المقاول:</b> ${esc(t.contractor||"-")} · <b>المدة:</b> ${mDur(t)} · <b>بدأ:</b> ${dfmt(t.started_at)}</div>`+(can?`<label class="lbl">صور بعد التنفيذ *</label><input id="mfl" type="file" accept="image/*" multiple class="mfile">${mPics(id,["after"])}<label class="lbl">اسم المستلم *</label><input id="mrc" value="${esc(t.receiver||"")}" placeholder="اسم من استلم العمل"><label class="lbl">التكلفة الفعلية (ر.س) — اختياري</label><input id="mac" type="number" min="0" step="any"><label class="lbl">رقم الفاتورة — اختياري</label><input id="minv"><label class="lbl">حالة السداد</label><select id="mpay"><option value="unpaid">غير مسدد</option><option value="partial">مسدد جزئيًا</option><option value="paid">مسدد</option></select><label class="lbl">تقرير الإنجاز (اختياري)</label><textarea id="mrp" rows="3" oninput="MT.cr=this.value;MT.crId='${id}'" placeholder="اكتب ملخص ما تم تنفيذه إن رغبت">${esc(MT.crId===id&&MT.cr!=null?MT.cr:(t.close_note||""))}</textarea>${big("✔ تم التسليم",`mDeliver('${id}')`,"#16a34a")}`:wait);
     }
   }
   return head+h;
@@ -1561,18 +1630,18 @@ async function mPeSave(id){await mOnce(async()=>{
   const e=MT.e.find(x=>String(x.id)===String(id));if(!e||!mAdm())return;
   const ph=$("mpe_t").value,body=($("mpe_b").value||"").trim()||null,ref=MT.peSel&&String(MT.peSel)!==String(id)?MT.peSel:null;
   const {data,error}=await sb.from("mnt_events").update({phase:ph,body,ref_id:ref}).eq("id",e.id).select("id");
-  if(error||!data||!data.length)return alert((error?error.message:"ما تم الحفظ (لا توجد صلاحية تعديل).")+"\nشغّل ملف photo-phases.sql في Supabase ثم أعد المحاولة.");
+  if(error||!data||!data.length)return uiAlert((error?error.message:"ما تم الحفظ (لا توجد صلاحية تعديل).")+"\nشغّل ملف photo-phases.sql في Supabase ثم أعد المحاولة.");
   MT.pe=null;MT.peSel=null;await loadM();await sign(MT.e.filter(x=>x.ticket_id===e.ticket_id&&x.file_path).map(x=>x.file_path));render();mToast("تم تعديل الصورة");
 })}
 /* حذف صورة / تغيير صورة العرض / إضافة صور (للمالك ومدير المشروع) */
 const mPicNeedSql="\nإذا ما انحذفت: شغّل ملف mnt_photo_edit.sql في Supabase.";
 async function mPicDel(eid){
   const e=MT.e.find(x=>String(x.id)===String(eid));if(!e||!mAdm())return;
-  if(!confirm("حذف هذه الصورة نهائياً؟"))return;
+  if(!(await uiConfirm("حذف هذه الصورة نهائياً؟")))return;
   await mOnce(async()=>{
     const {data,error}=await sb.from("mnt_events").delete().eq("id",e.id).select("id");
-    if(error)return alert(error.message+mPicNeedSql);
-    if(!data||!data.length)return alert("ما انحذفت الصورة (لا توجد صلاحية حذف)."+mPicNeedSql);
+    if(error)return uiAlert(error.message+mPicNeedSql);
+    if(!data||!data.length)return uiAlert("ما انحذفت الصورة (لا توجد صلاحية حذف)."+mPicNeedSql);
     if(!MT.e.some(x=>x.id!==e.id&&x.file_path===e.file_path)){try{await sb.storage.from("media").remove([e.file_path])}catch(_){}}
     await loadM();render();mToast("حُذفت الصورة");
   });
@@ -1583,12 +1652,12 @@ async function mPicCover(eid){await mOnce(async()=>{
   if(!first||first.id===e.id)return;
   const ts=new Date(new Date(first.created_at).getTime()-1000).toISOString();
   const {data,error}=await sb.from("mnt_events").update({created_at:ts}).eq("id",e.id).select("id");
-  if(error)return alert(error.message+mPicNeedSql);
-  if(!data||!data.length)return alert("ما تغيرت صورة العرض (لا توجد صلاحية تعديل)."+mPicNeedSql);
+  if(error)return uiAlert(error.message+mPicNeedSql);
+  if(!data||!data.length)return uiAlert("ما تغيرت صورة العرض (لا توجد صلاحية تعديل)."+mPicNeedSql);
   await loadM();render();mToast("تم تغيير صورة العرض ★");
 })}
 async function mPicAdd(id){await mOnce(async()=>{
-  const t=mT(id),fs=[...($("mpfl")?.files||[])];if(!t||!mPicOk(t))return;if(!fs.length)return alert("اختر صورة أولاً");
+  const t=mT(id),fs=[...($("mpfl")?.files||[])];if(!t||!mPicOk(t))return;if(!fs.length)return uiAlert("اختر صورة أولاً");
   const n=await mUploadFiles(t,fs,$("mpph")?.value||"before",($("mpnote")?.value||"").trim());
   await loadM();await sign(MT.e.filter(e=>e.ticket_id===id&&e.file_path).map(e=>e.file_path));render();if(n)mToast("رُفعت "+n+" صورة");
 })}
@@ -1599,7 +1668,7 @@ function mDirHtml(t){
   return `<details class="mdt"><summary>📌 توجيهات مدير المشروع${L.length?` (${L.length})`:""}</summary>${rows||'<div class="lbl">لا توجد توجيهات</div>'}${add}</details>`;
 }
 async function mDirAdd(id){await mOnce(async()=>{
-  const t=mT(id),body=($("mdir_"+id)?.value||"").trim();if(!t||!mAdm())return;if(!body)return alert("اكتب التوجيه أولاً");
+  const t=mT(id),body=($("mdir_"+id)?.value||"").trim();if(!t||!mAdm())return;if(!body)return uiAlert("اكتب التوجيه أولاً");
   if(!await mEvent(t,"directive",body))return;
   mPush(t,"📌 توجيه من مدير المشروع "+mNo(t),t.branch+" · "+body,["site"]);
   await loadM();render();mToast("تم إرسال التوجيه لمدير الموقع");
@@ -1630,7 +1699,7 @@ function mTicketHtml(){
   <div class="lbl" style="margin:4px 0 10px">${mNo(t)} · 🏪 ${esc(t.branch||"")} · ${mAge(t)}</div>
   ${t.hidden?'<div class="hlq">🙈 هذا الطلب مخفي، لا يراه إلا أنت ومدير المشروع ولا تصل عنه إشعارات. اضغط «إظهار الطلب» عندما يبدأ.</div>':""}${mQuick(t)}
   ${MT.edit===t.id?mEditHtml(t):mSteps(t)+'<div class="mstage">'+mStageBody(t)+'</div>'}${mDirHtml(t)}${mObsHtml(t)}${mPhotosHtml(t)}
-  ${qxBox("t",t.id)}<details class="mdt"><summary>تفاصيل الطلب</summary>${mDetails(t)}</details>
+  ${qxBox("t",t.id)}<details class="mdt"><summary>تفاصيل الطلب</summary>${mDetails(t)}</details>${mFinHtml(t)}${mStageLogHtml(t)}${mAuditHtml(t)}
   ${mRsHtml(t)}
   <div class="acts" style="margin-top:12px">${mAdm()&&!t.hidden?`<button class="btn" style="background:#0e7490" onclick="mRequestSiteUpdate('${t.id}')">🔔 طلب تحديث من مدير الموقع</button>`:""}${repBtn}${mAdm()&&!t.closed_at?`<button class="btn alt" onclick="mToggleHide('${t.id}')">${t.hidden?"👁 إظهار الطلب":"🙈 إخفاء الطلب"}</button>`:""}${mAdm()&&MT.edit!==t.id?`<button class="btn" onclick="MT.edit='${t.id}';render()">✏️ تعديل الطلب</button>`:""}${mAdm()&&!t.closed_at?`<button class="btn alt" onclick="mCancel('${t.id}')">إلغاء الطلب</button>`:""}${S.role==="owner"?`<button class="btn danger" onclick="mDel('${t.id}')">حذف</button>`:""}<button class="btn alt" onclick="modal(null)">إغلاق</button></div></div></div>`;
 }
@@ -1658,10 +1727,10 @@ function mObsRepHtml(o,t){
 async function mObsReply(oid,kind){await mOnce(async()=>{
   const o=(MT.o||[]).find(x=>String(x.id)===String(oid));if(!o)return;
   const t=mT(o.ticket_id),b=($("mor_"+oid)?.value||"").trim();
-  if(!b)return alert(kind==="directive"?"اكتب التوجيه":"اكتب الرد");
+  if(!b)return uiAlert(kind==="directive"?"اكتب التوجيه":"اكتب الرد");
   if(kind==="directive"&&!mObsDirOk())return;
   const {error}=await sb.from("mnt_obstacle_replies").insert({obstacle_id:o.id,ticket_id:o.ticket_id,body:b,kind,author_role:ROLES[S.role]});
-  if(error)return alert(/relation|schema cache|does not exist/i.test(error.message)?"شغّل ملف mnt_obstacle_replies.sql في Supabase أولاً.":error.message);
+  if(error)return uiAlert(/relation|schema cache|does not exist/i.test(error.message)?"شغّل ملف mnt_obstacle_replies.sql في Supabase أولاً.":error.message);
   const dir=kind==="directive";
   mPush(t,(dir?"📌 توجيه على عائق ":"↩ رد على عائق ")+mNo(t),t.branch+" · "+b,dir?["site"]:(S.role==="site"?["owner","pm"]:["site"]));
   await loadM();render();mToast(dir?"أُرسل التوجيه":"أُرسل الرد");
@@ -1669,27 +1738,27 @@ async function mObsReply(oid,kind){await mOnce(async()=>{
 async function mObsRepDel(id){
   const r=(MT.or||[]).find(x=>String(x.id)===String(id));
   if(!r||!(S.role==="owner"||mObsRepMine(r)))return;
-  if(!confirm("حذف هذا الرد نهائياً؟"))return;
+  if(!(await uiConfirm("حذف هذا الرد نهائياً؟")))return;
   await mOnce(async()=>{
     const {data,error}=await sb.from("mnt_obstacle_replies").delete().eq("id",id).select("id");
-    if(error)return alert(error.message);
-    if(!data||!data.length)return alert("ما تم الحذف: ما عندك صلاحية لحذف هذا الرد.");
+    if(error)return uiAlert(error.message);
+    if(!data||!data.length)return uiAlert("ما تم الحذف: ما عندك صلاحية لحذف هذا الرد.");
     await loadM();render();mToast("حُذف الرد");
   });
 }
 async function mObsAdd(id){await mOnce(async()=>{
   const t=mT(id),b=($("mob")?.value||"").trim(),f=($("mobf")?.files||[])[0];
-  if(!b)return alert("اكتب العائق");
+  if(!b)return uiAlert("اكتب العائق");
   const row={ticket_id:id,body:b,author_role:ROLES[S.role]};
-  if(f){if(!(f.type||"").startsWith("image/"))return alert("الصور فقط");const path=await up("maint",f);if(path){row.file_path=path;row.file_type=f.type||"image/jpeg"}}
+  if(f){if(!(f.type||"").startsWith("image/"))return uiAlert("الصور فقط");const path=await up("maint",f);if(path){row.file_path=path;row.file_type=f.type||"image/jpeg"}}
   const {error}=await sb.from("mnt_obstacles").insert(row);
-  if(error)return alert(/relation|schema cache|does not exist/i.test(error.message)?"شغّل ملف migrate_maintenance_v3.sql في Supabase أولاً.":error.message);
+  if(error)return uiAlert(/relation|schema cache|does not exist/i.test(error.message)?"شغّل ملف migrate_maintenance_v3.sql في Supabase أولاً.":error.message);
   mPush(t,"🚧 عائق جديد "+mNo(t),t.branch+" · "+b,S.role==="site"?["owner","pm"]:["site"]);
   await loadM();render();mToast("أُضيف العائق");
 })}
 async function mObsRes(id,v){await mOnce(async()=>{
   const {error}=await sb.from("mnt_obstacles").update({resolved:v,resolved_at:v?mNow():null}).eq("id",id);
-  if(error)return alert(error.message);
+  if(error)return uiAlert(error.message);
   await loadM();render();
 })}
 
@@ -1712,27 +1781,32 @@ function mEditHtml(t){
   <label class="lbl">جوال المقاول (اختياري)</label><input id="mef_cp" dir="ltr" inputmode="tel" value="${esc(t.contractor_phone||"")}" placeholder="مع رمز الدولة، مثال 9665XXXXXXXX">
   <label class="lbl">المستلم (للتسليم)</label><input id="mef_r" value="${esc(t.receiver||"")}">
   <label class="lbl">تقرير الإنجاز (اختياري، يُحفظ ويظهر في التقرير في أي مرحلة)</label><textarea id="mef_cr" rows="3">${esc(t.outcome==="rejected"||t.outcome==="nowork"?"":(t.close_note||""))}</textarea>
-  <div class="hlq">عند الرجوع لمرحلة أقدم يُمسح تلقائياً ما بعدها (التكلفة والاعتماد والتنفيذ والتسليم). التقرير والصور والمعوقات تبقى.</div>
+  ${t.closed_at?'<div class="hlq" style="background:#fef2f2;border-color:#dc2626">🔒 هذا الطلب مُسلّم ومقفل. التعديل يتطلب سبباً مكتوباً ويُسجَّل في سجل التدقيق، والرجوع بالمرحلة لا يمسح بيانات المراحل اللاحقة (التكلفة والاعتماد والتنفيذ والتسليم والصور تبقى محفوظة وتعود عند التقدم مجدداً).</div><label class="lbl">سبب التعديل بعد التسليم *</label><input id="mef_reason" placeholder="اكتب سبب التعديل">':'<div class="hlq">الرجوع لمرحلة أقدم لا يمسح بيانات المراحل اللاحقة؛ تبقى التكلفة والاعتماد والتنفيذ والتسليم والصور محفوظة وتعود عند التقدم مجدداً.</div>'}
   <button class="btn big" onclick="mEditSave('${t.id}')">حفظ</button><button class="btn alt" style="width:100%" onclick="MT.edit=null;render()">إلغاء</button></div>`;
 }
 async function mEditSave(id){await mOnce(async()=>{
   const t=mT(id),g=k=>($(k)?.value||"").trim();
   const title=g("mef_t"),br=g("mef_b"),ap=normP(g("mef_ph")),cp=normP(g("mef_cp"));
-  if(g("mef_ph")&&!ap)return alert("رقم جوال مدير المنطقة غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9665XXXXXXXX");
-  if(g("mef_cp")&&!cp)return alert("رقم جوال المقاول غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9665XXXXXXXX");
-  if(!title||!br)return alert("العنوان والفرع مطلوبان");
+  if(g("mef_ph")&&!ap)return uiAlert("رقم جوال مدير المنطقة غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9665XXXXXXXX");
+  if(g("mef_cp")&&!cp)return uiAlert("رقم جوال المقاول غير صحيح، اكتبه مع رمز الدولة بدون + أو أصفار، مثال: 9665XXXXXXXX");
+  if(!title||!br)return uiAlert("العنوان والفرع مطلوبان");
   const s=$("mef_s").value,i=mIdx(s),cs=g("mef_c"),cost=cs===""?null:+cs,now=mNow();
-  if(cs!==""&&!(cost>=0))return alert("التكلفة غير صحيحة");
-  const p={title,branch:br,descr:g("mef_d")||title,diagnosis:g("mef_g")||null,contractor:g("mef_k")||null,contractor_phone:cp||null,receiver:g("mef_r")||null,pm_name:g("mef_pm")||null,area_name:g("mef_am")||null,area_phone:ap||null,map_url:g("mef_mp")||null,stage:s,back_note:null};
-  if(i<3){p.cost_total=null;p.scope=null;p.priced_at=null}else{p.cost_total=cost;p.priced_at=cost==null?null:(t.priced_at||now)}
-  if(i<5){p.cost_ok_at=null;p.cost_ok_by=null;p.cost_ok_role=null;p.mgmt_by=null;p.mgmt_status=null;p.mgmt_note=null;p.mgmt_token=null;p.mgmt_at=null}
-  else{p.cost_ok_at=t.cost_ok_at||now}
-  if(i<5){p.started_at=null;p.work_qty=null;p.work_unit=null}
-  if(i===6){p.closed_at=t.closed_at||now;p.outcome="done";p.close_note=g("mef_cr")||null}else{p.closed_at=null;p.outcome=null;p.close_note=g("mef_cr")||null}   /* لا نمسح تقرير الإنجاز عند حفظ مرحلة غير التسليم */
+  if(cs!==""&&(!(cost>=0)||!isFinite(cost)))return uiAlert("التكلفة غير صحيحة: لا تُقبل القيمة السالبة.");
+  const wasClosed=!!t.closed_at,reason=g("mef_reason");
+  if(wasClosed&&!reason)return uiAlert("الطلب مُسلّم ومقفل: اكتب سبب التعديل أولاً.");
+  if(wasClosed&&s!==mStg(t)&&!(await uiConfirm("سيتغير وضع الطلب المُسلّم إلى مرحلة «"+MST[i][1]+"». لن تُمسح بيانات المراحل اللاحقة. هل تريد المتابعة؟",{title:"تعديل طلب مُسلّم",ok:"متابعة"})))return;
+  /* الرجوع بالمرحلة لا يمسح أي بيانات لاحقة: نحتفظ بالتكلفة والاعتماد والتنفيذ والتسليم كما هي */
+  const p={title,branch:br,descr:g("mef_d")||title,diagnosis:g("mef_g")||t.diagnosis||null,contractor:g("mef_k")||t.contractor||null,contractor_phone:cp||t.contractor_phone||null,receiver:g("mef_r")||t.receiver||null,pm_name:g("mef_pm")||null,area_name:g("mef_am")||null,area_phone:ap||null,map_url:g("mef_mp")||null,stage:s,back_note:t.back_note||null,
+    cost_total:cs===""?(t.cost_total??null):cost,scope:t.scope||null,priced_at:t.priced_at||(cost!=null?now:null),
+    cost_ok_at:t.cost_ok_at||null,cost_ok_by:t.cost_ok_by||null,cost_ok_role:t.cost_ok_role||null,mgmt_by:t.mgmt_by||null,mgmt_status:t.mgmt_status||null,mgmt_note:t.mgmt_note||null,mgmt_token:t.mgmt_token||null,mgmt_at:t.mgmt_at||null,
+    started_at:t.started_at||null,work_qty:t.work_qty||null,work_unit:t.work_unit||null,close_note:g("mef_cr")||t.close_note||null};
+  if(s==="deliver"){p.closed_at=t.closed_at||now;p.outcome="done"}else{p.closed_at=null;p.outcome=null}
+  const changes=[];const F={title:"العنوان",branch:"الفرع",stage:"المرحلة",cost_total:"التكلفة",contractor:"المقاول",receiver:"المستلم",diagnosis:"تقرير المعاينة",close_note:"تقرير الإنجاز"};
+  Object.keys(F).forEach(k=>{const a=k==="stage"?(MST[mIdx(mStg(t))]||[])[1]:t[k],b=k==="stage"?MST[i][1]:p[k];if(String(a??"")!==String(b??""))changes.push(F[k]+": "+(a??"-")+" ← "+(b??"-"))});
   const ok=await mUpd(id,p,"عُدّل الطلب يدوياً · المرحلة: "+MST[i][1],null,null,{keep:true,toast:"تم الحفظ ✔"});
   if(!ok)return;
-  if(p.cost_total==null)await sb.from("mnt_quotes").delete().eq("ticket_id",id).then(()=>{},()=>{});
-  else await sb.from("mnt_quotes").upsert({ticket_id:id,items:[{d:"إجمالي أعمال الصيانة",q:1,u:p.cost_total}],subtotal:p.cost_total,vat:0,total:p.cost_total,updated_at:now,status:i>=5?"approved":"pending",note:p.scope||null},{onConflict:"ticket_id"}).then(()=>{},()=>{});
+  if(wasClosed||changes.length)await mEvent(t,"audit",JSON.stringify({by:mMeName(),at:mNow(),reason:reason||"تعديل يدوي",changes}));
+  if(p.cost_total!=null)await sb.from("mnt_quotes").upsert({ticket_id:id,items:[{d:"إجمالي أعمال الصيانة",q:1,u:p.cost_total}],subtotal:p.cost_total,vat:0,total:p.cost_total,updated_at:now,status:t.cost_ok_at?"approved":"pending",note:p.scope||null},{onConflict:"ticket_id"}).then(()=>{},()=>{});
   MT.edit=null;await loadM();render();
 })}
 /* كاتب العائق يقدر يحذف اللي أضافه بالغلط */
@@ -1740,11 +1814,11 @@ const mObsMine=o=>!!o.author_id&&!!S.user&&o.author_id===S.user.id;
 async function mObsDel(id){
   const o=(MT.o||[]).find(x=>String(x.id)===String(id));
   if(!o||!(S.role==="owner"||mObsMine(o)))return;
-  if(!confirm("حذف هذا العائق نهائياً؟"))return;
+  if(!(await uiConfirm("حذف هذا العائق نهائياً؟")))return;
   await mOnce(async()=>{
     const {data,error}=await sb.from("mnt_obstacles").delete().eq("id",id).select("id");
-    if(error)return alert(error.message);
-    if(!data||!data.length)return alert("ما تم الحذف: ما عندك صلاحية لحذف هذا العائق.\nإذا كنت كاتبه: شغّل ملف mnt_obstacle_author_delete.sql في Supabase.");
+    if(error)return uiAlert(error.message);
+    if(!data||!data.length)return uiAlert("ما تم الحذف: ما عندك صلاحية لحذف هذا العائق.\nإذا كنت كاتبه: شغّل ملف mnt_obstacle_author_delete.sql في Supabase.");
     if(o.file_path&&!(MT.o||[]).some(x=>x.id!==o.id&&x.file_path===o.file_path)){try{await sb.storage.from("media").remove([o.file_path])}catch(_){}}
     await loadM();render();mToast("حُذف العائق");
   });
@@ -1758,8 +1832,8 @@ async function mReceive(id){await mOnce(async()=>{
 })}
 async function mInspSend(id){await mOnce(async()=>{
   const t=mT(id),rep=$("mdg").value.trim(),fs=[...($("mfl")?.files||[])];
-  if(!rep)return alert("اكتب تقرير المعاينة");
-  if(!fs.length&&!mHasPic(id,"before")&&!confirm("ما رفعت صور للمعاينة. تبي ترسل بدونها؟"))return;
+  if(!rep)return uiAlert("اكتب تقرير المعاينة");
+  if(!fs.length&&!mHasPic(id,"before")&&!(await uiConfirm("لم تُرفع صور للمعاينة. هل تريد الإرسال دون صور؟")))return;
   if(fs.length)await mUploadFiles(t,fs,"before");
   await mUpd(id,{stage:"review",diagnosis:rep,insp_at:mNow(),back_note:null},"أُرسلت المعاينة للاعتماد",["owner","pm"],"معاينة جاهزة للاعتماد "+mNo(t),{body:t.branch+" · "+t.title,toast:"أُرسلت المعاينة للاعتماد ✔"});
 })}
@@ -1769,27 +1843,27 @@ async function mReviewOnly(id){await mOnce(async()=>{
 })}
 async function mReviewRoute(id){await mOnce(async()=>{
   const t=mT(id);if(!t||!mAdm())return;
-  const instruction=$("mri")?.value.trim()||"";if(!instruction)return alert("اكتب المطلوب من مدير الموقع");
+  const instruction=$("mri")?.value.trim()||"";if(!instruction)return uiAlert("اكتب المطلوب من مدير الموقع");
   await mUpd(id,{stage:"price",review_at:mNow(),back_note:instruction},"اعتُمدت المعاينة ووُجّه الطلب لمدير الموقع: "+instruction,["site"],"توجيه جديد لمدير الموقع "+mNo(t),{body:t.branch+" · "+t.title+" · المطلوب: "+instruction,toast:"وُجّه الطلب لمدير الموقع"});
 })}
 async function mReviewBack(id){await mOnce(async()=>{
-  const n=prompt("ملاحظتك لمدير الموقع:");if(n===null||!n.trim())return;
+  const n=(await uiPrompt("ملاحظتك لمدير الموقع:"));if(n===null||!n.trim())return;
   const t=mT(id);
   await mUpd(id,{stage:"inspect",back_note:n.trim()},"أُعيدت المعاينة: "+n.trim(),["site"],"أُعيدت المعاينة للتعديل "+mNo(t),{body:n.trim(),toast:"أُعيدت للمعاينة"});
 })}
 async function mNoWork(id){await mOnce(async()=>{
-  if(!confirm("إغلاق الطلب لأنه لا يحتاج عمل؟"))return;
+  if(!(await uiConfirm("إغلاق الطلب لأنه لا يحتاج عمل؟")))return;
   const t=mT(id);
   await mUpd(id,{closed_at:mNow(),outcome:"nowork"},"أُغلق: لا يحتاج عمل",["site"],"أُغلق الطلب "+mNo(t),{body:"لا يحتاج عمل",toast:"أُغلق الطلب"});
 })}
 async function mCancel(id){await mOnce(async()=>{
-  const r=prompt("سبب إلغاء الطلب؟");if(r===null)return;
+  const r=(await uiPrompt("سبب إلغاء الطلب؟"));if(r===null)return;
   const t=mT(id);
   await mUpd(id,{closed_at:mNow(),outcome:"rejected",close_note:r.trim()||null},"أُلغي الطلب"+(r.trim()?": "+r.trim():""),["site"],"أُلغي الطلب "+mNo(t),{body:r.trim()||t.title,toast:"أُلغي الطلب"});
 })}
 async function mPriceSend(id){await mOnce(async()=>{
   const t=mT(id),v=$("mcost").value.trim(),note=$("msc").value.trim();
-  if(!v||!(+v>0))return alert("اكتب التكلفة");
+  if(!v||!(+v>0))return uiAlert("اكتب التكلفة");
   const now=mNow();
   await sb.from("mnt_quotes").upsert({ticket_id:id,items:[{d:"إجمالي أعمال الصيانة",q:1,u:+v}],subtotal:+v,vat:0,total:+v,updated_at:now,status:"pending",note:note||null},{onConflict:"ticket_id"}).then(()=>{},()=>{});
   await mUpd(id,{stage:"cost",cost_total:+v,scope:note||null,priced_at:now,mgmt_status:null,mgmt_note:null,cost_ok_by:null,cost_ok_role:null,mgmt_by:null,back_note:null},"أُرسلت التكلفة "+money(v)+" ر.س",["owner","pm"],"تكلفة جاهزة للاعتماد "+mNo(t),{body:t.branch+" · "+money(v)+" ر.س",toast:"أُرسلت التكلفة للاعتماد ✔"});
@@ -1805,13 +1879,13 @@ async function mCostUp(id){await mOnce(async()=>{
   await mUpd(id,{mgmt_status:"pending",mgmt_note:null,mgmt_by:null,mgmt_token:crypto.randomUUID()},"رُفعت التكلفة للإدارة",["mgmt"],"طلب اعتماد تكلفة صيانة "+mNo(t),{body:t.branch+" · "+t.title+" · "+money(mCost(t))+" ر.س",keep:true,toast:"رُفعت للإدارة. شارك الرابط"});
 })}
 async function mCostBack(id){await mOnce(async()=>{
-  const n=prompt("ملاحظتك لمدير الموقع (لإعادة التسعير):");if(n===null||!n.trim())return;
+  const n=(await uiPrompt("ملاحظتك لمدير الموقع (لإعادة التسعير):"));if(n===null||!n.trim())return;
   const t=mT(id);
   await mUpd(id,{stage:"price",back_note:n.trim(),mgmt_status:null,mgmt_token:null},"أُعيدت للتسعير: "+n.trim(),["site"],"أُعيد الطلب للتسعير "+mNo(t),{body:n.trim(),toast:"أُعيدت للتسعير"});
 })}
 async function mDecide(id,ok){await mOnce(async()=>{
   const t=mT(id),r=($("mrs")?.value||"").trim();
-  if(!ok&&!r)return alert("اكتب سبب الرفض");
+  if(!ok&&!r)return uiAlert("اكتب سبب الرفض");
   const now=mNow();
   if(ok){
     await sb.from("mnt_quotes").update({status:"approved"}).eq("ticket_id",id).then(()=>{},()=>{});
@@ -1822,37 +1896,42 @@ async function mDecide(id,ok){await mOnce(async()=>{
 })}
 async function mExecStart(id){await mOnce(async()=>{
   const t=mT(id),c=$("mct").value.trim(),q=+$("mq").value;
-  if(!c)return alert("اكتب اسم المقاول");if(!(q>0))return alert("اكتب مدة العمل");
+  if(!c)return uiAlert("اكتب اسم المقاول");if(!(q>0))return uiAlert("اكتب مدة العمل");
   const u=$("mu").value;
   const _pb=pbBook().get(pbKey(c)),_x={started_at:mNow(),contractor:c,work_qty:q,work_unit:u};if(_pb&&!(t&&t.contractor_phone))_x.contractor_phone=_pb.p;
   await mUpd(id,_x,"بدأ العمل: "+c+" · "+q+(u==="h"?" ساعة":" يوم"),["owner","pm"],"بدأ تنفيذ "+mNo(t),{body:c+" · "+q+(u==="h"?" ساعة":" يوم"),toast:"بدأ العمل ▶"});
 })}
 async function mDeliver(id){await mOnce(async()=>{
   const t=mT(id),rc=$("mrc").value.trim(),fs=[...($("mfl")?.files||[])];
-  if(!rc)return alert("اكتب اسم المستلم");
-  if(!fs.length&&!mHasPic(id,"after")&&!confirm("ما رفعت صور بعد التنفيذ. تبي تسلّم بدونها؟"))return;
+  if(!rc)return uiAlert("اكتب اسم المستلم");
+  if(!fs.length&&!mHasPic(id,"after")&&!(await uiConfirm("لم تُرفع صور بعد التنفيذ. هل تريد التسليم دون صور؟")))return;
+  const ac=($("mac")?.value||"").trim(),actual=ac===""?null:Number(ac);
+  if(actual!==null&&(!(actual>=0)||!isFinite(actual)))return uiAlert("التكلفة الفعلية غير صحيحة: لا تُقبل القيمة السالبة.");
   if(fs.length)await mUploadFiles(t,fs,"after");
+  await mEvent(t,"finance",JSON.stringify({actual_cost:actual,invoice_no:($("minv")?.value||"").trim()||null,payment_status:$("mpay")?.value||"unpaid",by:mMeName(),at:mNow()}));
   await mUpd(id,{closed_at:mNow(),stage:"deliver",outcome:"done",receiver:rc,close_note:($("mrp")?.value||"").trim()||null},"سُلّم العمل إلى "+rc,["owner","pm"],"تم التسليم "+mNo(t),{body:t.branch+" · "+t.title,keep:true,toast:"تم التسليم ✔"});
 })}
 async function mReopen(id){
-  if(!confirm("إعادة فتح الطلب؟"))return;
   const t=mT(id);if(!t)return;
-  await mUpd(id,{closed_at:null,outcome:null,close_note:(t.outcome==="done"?t.close_note:null),stage:"exec"},"أُعيد فتح الطلب",["site"],"أُعيد فتح الطلب "+mNo(t),{body:t.branch+" · "+t.title,keep:true});
+  const reason=(await uiPrompt("سبب إعادة فتح الطلب المُسلّم:"));
+  if(reason===null||!reason.trim())return uiAlert("إعادة الفتح تتطلب سبباً مكتوباً.");
+  await mEvent(t,"audit",JSON.stringify({by:mMeName(),at:mNow(),reason:reason.trim(),changes:["إعادة فتح: التسليم ← التنفيذ (بيانات التسليم محفوظة)"]}));
+  await mUpd(id,{closed_at:null,outcome:null,stage:"exec"},"أُعيد فتح الطلب: "+reason.trim(),["site"],"أُعيد فتح الطلب "+mNo(t),{body:t.branch+" · "+t.title,keep:true});
 }
 async function mToggleHide(id){
   const t=mT(id);if(!t)return;const h=!t.hidden;
-  if(!confirm(h?"إخفاء الطلب؟ لن يظهر إلا لك ولمدير المشروع، ولن يصل أي إشعار لمدير الموقع.":"إظهار الطلب؟ سيظهر لمدير الموقع وتصله إشعار بطلب جديد."))return;
+  if(!(await uiConfirm(h?"إخفاء الطلب؟ لن يظهر إلا لك ولمدير المشروع، ولن يصل أي إشعار لمدير الموقع.":"إظهار الطلب؟ سيظهر لمدير الموقع وتصله إشعار بطلب جديد.")))return;
   const {error}=await sb.from("mnt_requests").update({hidden:h}).eq("id",id);if(error)return mErr(error);
   if(!h){t.hidden=false;mPush(t,"طلب صيانة جديد "+mNo(t),(t.branch||"")+" · "+t.title,["site"])}
   await loadM();render();mToast(h?"تم إخفاء الطلب":"تم إظهار الطلب ✔");
 }
 async function mDel(id){
-  if(!confirm("حذف الطلب وكل صوره نهائياً؟"))return;
+  if(!(await uiConfirm("حذف الطلب وكل صوره نهائياً؟")))return;
   const paths=MT.e.filter(e=>e.ticket_id===id&&e.file_path).map(e=>e.file_path).concat((MT.o||[]).filter(o=>o.ticket_id===id&&o.file_path).map(o=>o.file_path));
   paths.push(...await quoteFiles("ticket_id",id));
-  const {error}=await sb.from("mnt_requests").delete().eq("id",id);if(error)return alert(error.message);
+  const {error}=await sb.from("mnt_requests").delete().eq("id",id);if(error)return uiAlert(error.message);
   const r=paths.length?await rmFiles(paths):{err:""};
-  if(r.err)alert("حُذف الطلب لكن تعذر حذف بعض ملفاته من التخزين: "+r.err);
+  if(r.err)uiAlert("حُذف الطلب لكن تعذر حذف بعض ملفاته من التخزين: "+r.err);
   S.modal=null;await loadM();render();
 }
 
@@ -1888,13 +1967,13 @@ function mgDraw(){
 }
 async function mgDecide(ok){await mOnce(async()=>{
   const r=($("mgr")?.value||"").trim(),nm=($("mgn")?.value||"").trim();
-  if(!nm)return alert("اكتب اسمك ليُسجَّل كمعتمد للقرار");if(!ok&&!r)return alert("اكتب سبب الرفض");
+  if(!nm)return uiAlert("اكتب اسمك ليُسجَّل كمعتمد للقرار");if(!ok&&!r)return uiAlert("اكتب سبب الرفض");
   try{localStorage.setItem("pm_approver_name",nm)}catch(e){}
   const nr=await sb.rpc("mnt_mgmt_name",{p_token:MG.k,p_name:nm});
-  if(nr.error)return alert("يلزم تشغيل ملف reno_approvals.sql في Supabase أولاً.\n\n"+nr.error.message);
+  if(nr.error)return uiAlert("يلزم تشغيل ملف reno_approvals.sql في Supabase أولاً.\n\n"+nr.error.message);
   const {data,error}=await sb.rpc("mnt_mgmt_decide",{p_token:MG.k,p_ok:!!ok,p_reason:r});
-  if(error)return alert(error.message);
-  if(data!=="ok")return alert(data==="done"?"سبق اتخاذ القرار":"الرابط غير صالح");
+  if(error)return uiAlert(error.message);
+  if(data!=="ok")return uiAlert(data==="done"?"سبق اتخاذ القرار":"الرابط غير صالح");
   mgShell(`<div class="box note" style="font-size:18px">${ok?"✅ تمت الموافقة على التكلفة":"❌ تم رفض التكلفة"}<br><small>تم إبلاغ مدير المشروع ومدير الموقع. تقدر تقفل الصفحة.</small></div>`);
 })}
 
@@ -1941,9 +2020,9 @@ function renoQuoteBox(p){
   if(ed&&(st==="approved"||st==="rejected"))h+=`<button class="btn alt" style="margin-top:8px" onclick="rqOpen()">✎ إعادة التسعير</button>`;
   return `<div class="box">${h}</div>`;
 }
-function rqOpen(){
+async function rqOpen(){
   const p=rqP(S.cur);if(!p||!rqEd())return;
-  if(p.rq_status==="approved"&&!confirm("هذه التسعيرة معتمدة. تعديلها يلغي الاعتماد وتحتاج اعتمادًا جديدًا. تكمل؟"))return;
+  if(p.rq_status==="approved"&&!(await uiConfirm("هذه التسعيرة معتمدة. تعديلها يلغي الاعتماد وتحتاج اعتمادًا جديدًا. هل تريد المتابعة؟")))return;
   const L=rqItems(p).map(x=>({d:x.d||"",q:x.q??1,u:x.u??""}));
   RQ={items:L.length?L:[{d:"",q:1,u:""}],note:p.rq_note||""};modal("rq");
 }
@@ -1965,14 +2044,14 @@ function rqDel(i){RQ.items.splice(i,1);render()}
 async function rqSend(){await mOnce(async()=>{
   const p=rqP(S.cur);if(!p||!RQ)return;
   const L=RQ.items.map(x=>({d:String(x.d||"").trim(),q:Number(x.q)||0,u:Number(x.u)||0})).filter(x=>x.d||x.q>0&&x.u>0);
-  if(!L.length)return alert("أضف بنداً واحداً على الأقل");
-  if(L.some(x=>!x.d))return alert("اكتب وصف كل بند");
-  if(L.some(x=>!(x.q>0)))return alert("الكمية يجب أن تكون أكبر من صفر");
-  const tot=+rqSum(L).toFixed(2);if(!(tot>0))return alert("الإجمالي يجب أن يكون أكبر من صفر");
+  if(!L.length)return uiAlert("أضف بنداً واحداً على الأقل");
+  if(L.some(x=>!x.d))return uiAlert("اكتب وصف كل بند");
+  if(L.some(x=>!(x.q>0)))return uiAlert("الكمية يجب أن تكون أكبر من صفر");
+  const tot=+rqSum(L).toFixed(2);if(!(tot>0))return uiAlert("الإجمالي يجب أن يكون أكبر من صفر");
   await rqSave(p,{rq_items:L,rq_total:tot,rq_note:(RQ.note||"").trim()||null,rq_by:rqName(p),rq_at:new Date().toISOString(),rq_status:"pending",rq_reject:null,rq_dec_by:null,rq_dec_role:null,rq_dec_at:null,rq_token:null},"سُعّرت أعمال الترميم "+money(tot)+" ر.س وأُرسلت للاعتماد · "+rqName(p),[],"حُفظت التسعيرة ✔");
 })}
 async function rqApprove(id){await mOnce(async()=>{
-  const p=rqP(id);if(!p||!confirm("اعتماد التسعيرة بمبلغ "+money(p.rq_total)+" ر.س؟ سيُسجَّل اسمك كمعتمد."))return;
+  const p=rqP(id);if(!p||!(await uiConfirm("اعتماد التسعيرة بمبلغ "+money(p.rq_total)+" ر.س؟ سيُسجَّل اسمك كمعتمد.")))return;
   await rqSave(p,{rq_status:"approved",rq_reject:null,rq_dec_by:rqName(p),rq_dec_role:ROLES[S.role]||"",rq_dec_at:new Date().toISOString(),rq_token:null},"اعتُمدت تسعيرة الترميم "+money(p.rq_total)+" ر.س بواسطة "+rqName(p)+" ("+(ROLES[S.role]||"")+")",[],"اعتُمدت التسعيرة ✔");
 })}
 async function rqUp(id){await mOnce(async()=>{
@@ -1986,16 +2065,16 @@ async function rqWithdraw(id){await mOnce(async()=>{
 async function rqShare(id){
   const p=rqP(id);if(!p)return;const tx=rqShareText(p);
   if(navigator.share){try{await navigator.share({text:tx});return}catch(e){if(e&&e.name==="AbortError")return}}
-  try{await navigator.clipboard.writeText(tx);mToast("نُسخ الرابط")}catch(e){prompt("انسخ الرابط",rqLink(p))}
+  try{await navigator.clipboard.writeText(tx);mToast("نُسخ الرابط")}catch(e){(await uiPrompt("انسخ الرابط",rqLink(p)))}
 }
 async function rqDecide(id,ok){await mOnce(async()=>{
   const p=rqP(id);if(!p)return;const r=($("rqr")?.value||"").trim();
-  if(!ok&&!r)return alert("اكتب سبب الرفض");
+  if(!ok&&!r)return uiAlert("اكتب سبب الرفض");
   const nm=mMeName(),rl=ROLES[S.role]||"",now=new Date().toISOString();
   if(S.role==="mgmt"){   /* الإدارة لا تعدّل المشروع مباشرة: القرار عبر دالة آمنة تسجل الاسم */
     const {data,error}=await sb.rpc("reno_decide",{p_project:String(id),p_ok:!!ok,p_reason:r,p_name:nm});
-    if(error)return alert("يلزم تشغيل ملف reno_approvals.sql في Supabase أولاً.\n\n"+error.message);
-    if(data!=="ok")return alert(data==="done"?"سبق اتخاذ القرار":"تعذر تسجيل القرار ("+data+")");
+    if(error)return uiAlert("يلزم تشغيل ملف reno_approvals.sql في Supabase أولاً.\n\n"+error.message);
+    if(data!=="ok")return uiAlert(data==="done"?"سبق اتخاذ القرار":"تعذر تسجيل القرار ("+data+")");
     const {data:row}=await sb.from("projects").select("*").eq("id",id).maybeSingle();if(row)Object.assign(p,row);
     rqNotify(p,["owner","pm"],(ok?"وافقت الإدارة على":"رفضت الإدارة")+" تسعيرة الترميم · "+nm);
     render();return mToast(ok?"تمت الموافقة ✔":"تم الرفض");
@@ -2022,11 +2101,11 @@ function rgDraw(){
 }
 async function rgDecide(ok){await mOnce(async()=>{
   const n=($("rgn")?.value||"").trim(),r=($("rgr")?.value||"").trim();
-  if(!n)return alert("اكتب اسمك ليُسجَّل كمعتمد للقرار");if(!ok&&!r)return alert("اكتب سبب الرفض");
+  if(!n)return uiAlert("اكتب اسمك ليُسجَّل كمعتمد للقرار");if(!ok&&!r)return uiAlert("اكتب سبب الرفض");
   try{localStorage.setItem("pm_approver_name",n)}catch(e){}
   const {data,error}=await sb.rpc("reno_mgmt_decide",{p_token:RG.k,p_ok:!!ok,p_reason:r,p_name:n});
-  if(error)return alert(error.message);
-  if(data!=="ok")return alert(data==="done"?"سبق اتخاذ القرار":data==="name"?"اكتب اسمك":"الرابط غير صالح");
+  if(error)return uiAlert(error.message);
+  if(data!=="ok")return uiAlert(data==="done"?"سبق اتخاذ القرار":data==="name"?"اكتب اسمك":"الرابط غير صالح");
   mgShell(`<div class="box note" style="font-size:18px">${ok?"✅ تمت الموافقة على التسعيرة":"❌ تم رفض التسعيرة"}<br><small>سُجّل القرار باسم: ${esc(n)}. تقدر تقفل الصفحة.</small></div>`);
 })}
 
@@ -2087,17 +2166,17 @@ async function qxNew(k,id){await mOnce(async()=>{
 })}
 async function qxAdd(k,id){await mOnce(async()=>{
   const key=qxKey(k,id),f=QX.f[key]||{},fl=$("qxf")?.files[0],sup=(f.s||"").trim(),amt=qxNum(f.a);
-  if(!sup)return alert("اكتب اسم المقاول أو الجهة");if(!(amt>0))return alert("اكتب إجمالي العرض");if(amt<1000&&!confirm("المبلغ المقروء "+amt+" ر.س فقط. هل هو صحيح؟ (اكتبه مثلاً 29,031)"))return;if(!fl)return alert("ارفع ملف العرض (PDF)");
-  if(!(fl.type||"").startsWith("image/")&&fl.size>25*1024*1024)return alert("حجم الملف "+(fl.size/1048576).toFixed(1)+" ميجا والحد 25 ميجا");
+  if(!sup)return uiAlert("اكتب اسم المقاول أو الجهة");if(!(amt>0))return uiAlert("اكتب إجمالي العرض");if(amt<1000&&!(await uiConfirm("المبلغ المقروء "+amt+" ر.س فقط. هل هو صحيح؟ (اكتبه مثلاً 29,031)")))return;if(!fl)return uiAlert("ارفع ملف العرض (PDF)");
+  if(!(fl.type||"").startsWith("image/")&&fl.size>25*1024*1024)return uiAlert("حجم الملف "+(fl.size/1048576).toFixed(1)+" ميجا والحد 25 ميجا");
   let r=(QX.d[key]?.rounds||[]).find(x=>x.status==="draft");
   if(!r){const {data,error}=await sb.from("quote_rounds").insert({[qxCol(k)]:String(id),created_by_name:mMeName()}).select().single();if(error)return mErr(error);r=data}
-  let fb=fl;try{const ty=fl.type||(/\.pdf$/i.test(fl.name)?"application/pdf":"application/octet-stream");fb=new File([await fl.arrayBuffer()],fl.name,{type:ty})}catch(e){return alert("تعذر قراءة الملف من الجهاز. نزّله أولاً على التابلت (من «الملفات» أو «التنزيلات») ثم اخترته من هناك.")}
+  let fb=fl;try{const ty=fl.type||(/\.pdf$/i.test(fl.name)?"application/pdf":"application/octet-stream");fb=new File([await fl.arrayBuffer()],fl.name,{type:ty})}catch(e){return uiAlert("تعذر قراءة الملف من الجهاز. نزّله أولاً على التابلت (من «الملفات» أو «التنزيلات») ثم اخترته من هناك.")}
   const path=await up(k==="t"?"maint":String(id),fb);if(!path)return;
   const {error}=await sb.from("quote_offers").insert({round_id:r.id,supplier:sup,amount:amt,note:(f.n||"").trim()||null,file_path:path,file_name:fl.name.slice(0,120)});
   if(error)return mErr(error);
   QX.f[key]={};QX.open[key]=false;await qxLoad(k,id,true);mToast("أُضيف العرض ✔");
 })}
-async function qxDelOffer(k,id,oid){if(!confirm("حذف هذا العرض؟"))return;await mOnce(async()=>{
+async function qxDelOffer(k,id,oid){if(!(await uiConfirm("حذف هذا العرض؟")))return;await mOnce(async()=>{
   const o=(QX.d[qxKey(k,id)]?.rounds||[]).flatMap(r=>r.quote_offers||[]).find(x=>x.id===oid);
   const {error}=await sb.from("quote_offers").delete().eq("id",oid);if(error)return mErr(error);
   if(o&&o.file_path){try{await sb.storage.from("media").remove([o.file_path])}catch(_){}}
@@ -2106,7 +2185,7 @@ async function qxDelOffer(k,id,oid){if(!confirm("حذف هذا العرض؟"))re
 async function qxDelRound(k,id,rid){
   if(!qxEd())return;
   const r=qxRound1(k,id,rid);if(!r||r.status!=="draft")return;
-  if(!confirm("حذف جولة المسودة وكل عروضها نهائياً؟ لا يمكن التراجع."))return;
+  if(!(await uiConfirm("حذف جولة المسودة وكل عروضها نهائياً؟ لا يمكن التراجع.")))return;
   await mOnce(async()=>{
     const paths=(r.quote_offers||[]).map(o=>o.file_path).filter(Boolean);
     let {data,error}=await sb.from("quote_rounds").delete().eq("id",rid).eq("status","draft").select("id");
@@ -2116,15 +2195,15 @@ async function qxDelRound(k,id,rid){
       ({data,error}=await sb.from("quote_rounds").delete().eq("id",rid).eq("status","draft").select("id"));
     }
     if(error)return mErr(error);
-    if(!data||!data.length)return alert("لم تُحذف الجولة. تأكد أنها ما زالت مسودة وأن صلاحية حذف جولات العروض مفعّلة في قاعدة البيانات.");
+    if(!data||!data.length)return uiAlert("لم تُحذف الجولة. تأكد أنها ما زالت مسودة وأن صلاحية حذف جولات العروض مفعّلة في قاعدة البيانات.");
     if(paths.length){const {error:se}=await sb.storage.from("media").remove(paths);if(se)console.warn("تعذر حذف بعض ملفات عروض الأسعار",se)}
     await qxLoad(k,id,true);mToast("حُذفت جولة المسودة وعروضها");
   });
 }
 async function qxSend(k,id,rid){await mOnce(async()=>{
   const r=qxRound1(k,id,rid);if(!r)return;const n=(r.quote_offers||[]).length;
-  if(!n)return alert("أضف عرضاً واحداً على الأقل");
-  if(n===1&&!confirm("يوجد عرض واحد فقط. تريد الإرسال؟"))return;
+  if(!n)return uiAlert("أضف عرضاً واحداً على الأقل");
+  if(n===1&&!(await uiConfirm("يوجد عرض واحد فقط. تريد الإرسال؟")))return;
   const {error}=await sb.from("quote_rounds").update({status:"sent",token:crypto.randomUUID(),sent_at:new Date().toISOString()}).eq("id",rid);
   if(error)return mErr(error);
   qxNotify(k,id,"طلب اختيار عرض سعر",qxTitle(k,id)+" · "+n+" عروض");
@@ -2138,7 +2217,7 @@ async function qxWithdraw(k,id,rid){await mOnce(async()=>{
 async function qxShare(k,id,rid){
   const r=qxRound1(k,id,rid);if(!r)return;const tx=qxText(k,id,r);
   if(navigator.share){try{await navigator.share({text:tx});return}catch(e){if(e&&e.name==="AbortError")return}}
-  try{await navigator.clipboard.writeText(tx);mToast("نُسخ الرابط")}catch(e){prompt("انسخ الرابط",qxLink(r))}
+  try{await navigator.clipboard.writeText(tx);mToast("نُسخ الرابط")}catch(e){(await uiPrompt("انسخ الرابط",qxLink(r)))}
 }
 /* صفحة الإدارة عبر الرابط (بدون تسجيل دخول) */
 const QG={k:"",d:null};
@@ -2161,12 +2240,12 @@ function qgDraw(){
 }
 async function qgDecide(ok,oid){await mOnce(async()=>{
   const n=($("qgn")?.value||"").trim(),r=($("qgr")?.value||"").trim(),o=(QG.d.offers||[]).find(x=>x.id===oid);
-  if(!n)return alert("اكتب اسمك ليُسجَّل كمعتمد للقرار");if(!ok&&!r)return alert("اكتب سبب الرفض");
-  if(ok&&!confirm("اعتماد عرض «"+(o?o.supplier:"")+"» بمبلغ "+(o?money(o.amount):"")+" ر.س؟"))return;
+  if(!n)return uiAlert("اكتب اسمك ليُسجَّل كمعتمد للقرار");if(!ok&&!r)return uiAlert("اكتب سبب الرفض");
+  if(ok&&!(await uiConfirm("اعتماد عرض «"+(o?o.supplier:"")+"» بمبلغ "+(o?money(o.amount):"")+" ر.س؟")))return;
   try{localStorage.setItem("pm_approver_name",n)}catch(e){}
   const {data,error}=await sb.rpc("quote_decide",{p_token:QG.k,p_offer:ok?oid:null,p_ok:!!ok,p_reason:r,p_name:n});
-  if(error)return alert(error.message);
-  if(data!=="ok")return alert(data==="done"?"سبق اتخاذ القرار":data==="name"?"اكتب اسمك":data==="reason"?"اكتب سبب الرفض":"الرابط غير صالح");
+  if(error)return uiAlert(error.message);
+  if(data!=="ok")return uiAlert(data==="done"?"سبق اتخاذ القرار":data==="name"?"اكتب اسمك":data==="reason"?"اكتب سبب الرفض":"الرابط غير صالح");
   mgShell(`<div class="box note" style="font-size:18px">${ok?"✅ تم اعتماد العرض":"❌ تم رفض العروض"}<br><small>سُجّل القرار باسم: ${esc(n)}. تقدر تقفل الصفحة.</small></div>`);
 })}
 
@@ -2275,7 +2354,7 @@ if(mRs("insp")&&t.diagnosis)putText("تقرير المعاينة",t.diagnosis,t.
     const blob=doc.output("blob"),name=`${ref} ${iso(new Date())}.pdf`;
     if(MT.rep&&MT.rep.url)URL.revokeObjectURL(MT.rep.url);
     MT.rep={url:URL.createObjectURL(blob),blob,name};
-  }catch(e){MT.rep=null;alert("تعذر إنشاء التقرير: "+(e.message||e))}finally{root.remove();if(S.modal==="mtk")render()}
+  }catch(e){MT.rep=null;uiAlert("تعذر إنشاء التقرير: "+(e.message||e))}finally{root.remove();if(S.modal==="mtk")render()}
 }
 
 /* ===== تنظيف الصور اليتيمة */
@@ -2320,7 +2399,7 @@ async function scanOrph(){
 }
 async function delOrph(){
   const O=S.orph;if(!O.list.length)return;
-  if(!confirm(`حذف ${O.list.length} ملف يتيم (${fmtSz(O.bytes)}) نهائيا؟ لا يمكن التراجع.`))return;
+  if(!(await uiConfirm(`حذف ${O.list.length} ملف يتيم (${fmtSz(O.bytes)}) نهائيا؟ لا يمكن التراجع.`)))return;
   S.orph={...O,st:"del"};render();
   let ok=0,err="";
   for(let i=0;i<O.list.length;i+=100){
@@ -2360,9 +2439,9 @@ const QDB=(()=>{let p;
 })();
 async function qAdd(it,noRender){
   it.id=crypto.randomUUID();it.ts=Date.now();
-  try{await QDB.put(it)}catch(e){alert("تعذر الحفظ على الجهاز: "+(e&&e.message||e));if(!noRender)render();return}
+  try{await QDB.put(it)}catch(e){uiAlert("تعذر الحفظ على الجهاز: "+(e&&e.message||e));if(!noRender)render();return}
   await qUpd();
-  alert("لا يوجد اتصال مستقر. حُفظ العنصر على جهازك وسيُرفع تلقائيا عند عودة الإنترنت.");
+  uiAlert("لا يوجد اتصال مستقر. حُفظ العنصر على جهازك وسيُرفع تلقائيا عند عودة الإنترنت.");
   if(!noRender)render();
 }
 async function qUpd(){
@@ -2372,7 +2451,7 @@ async function qUpd(){
   if(!b){b=document.createElement("div");b.id="qb";b.style.cssText="position:fixed;left:12px;right:12px;bottom:12px;z-index:50;background:#102944;color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 8px 24px #0004;font-size:14px";document.body.appendChild(b)}
   b.innerHTML=`<span>⏳ ${n} عنصر بانتظار الرفع${navigator.onLine?"":" (لا يوجد اتصال)"}</span><span><button class="sm" onclick="syncQ()">رفع الآن</button> <button class="sm" onclick="qClear()">حذف المعلّق</button></span>`;
 }
-async function qClear(){if(!confirm("حذف كل العناصر المعلّقة من الجهاز دون رفعها؟"))return;try{await QDB.clear()}catch(e){}qUpd()}
+async function qClear(){if(!(await uiConfirm("حذف كل العناصر المعلّقة من الجهاز دون رفعها؟")))return;try{await QDB.clear()}catch(e){}qUpd()}
 async function syncQ(){
   if(syncQ.b||!navigator.onLine||!S.user)return;syncQ.b=true;let ok=0;
   try{
@@ -2399,17 +2478,17 @@ addEventListener("online",()=>{qUpd();syncQ()});addEventListener("offline",qUpd)
 setInterval(()=>syncQ(),60000);setTimeout(()=>{qUpd();syncQ()},3000);
 
 async function addE(){
-  {const _t=TABS.find(x=>x.k===S.tab);if(!_t||!_t.add.includes(S.role))return alert("لا تملك صلاحية الإضافة هنا")}
+  {const _t=TABS.find(x=>x.k===S.tab);if(!_t||!_t.add.includes(S.role))return uiAlert("لا تملك صلاحية الإضافة هنا")}
   const body=$("tx").value.trim(),fs=[...($("fl")?.files||[])];
   if(!body&&!fs.length)return;
   const isVid=f=>(f.type&&f.type.startsWith("video/"))||/\.(mp4|mov|m4v|avi|mkv|webm|3gp|wmv)$/i.test(f.name||"");
-  if(fs.some(isVid))return alert("رفع الفيديو غير متاح في الموقع للحفاظ على المساحة. صوّر لقطات من الفيديو، أو ارفعه في OneDrive وألصق رابطه في الملاحظة.");
+  if(fs.some(isVid))return uiAlert("رفع الفيديو غير متاح في الموقع للحفاظ على المساحة. صوّر لقطات من الفيديو، أو ارفعه في OneDrive وألصق رابطه في الملاحظة.");
   const bigF=fs.find(f=>!(f.type&&f.type.startsWith("image/"))&&f.size>5*1024*1024);
-  if(bigF)return alert("حجم الملف "+(bigF.size/1048576).toFixed(1)+" ميجا والحد المسموح 5 ميجا. ارفعه في OneDrive وألصق رابطه في الملاحظة.");
+  if(bigF)return uiAlert("حجم الملف "+(bigF.size/1048576).toFixed(1)+" ميجا والحد المسموح 5 ميجا. ارفعه في OneDrive وألصق رابطه في الملاحظة.");
   const bat=$("bat")?.value||"";
   if(bat){
-    if(!fs.length)return alert("ارفع صورة لتحديد قبل / بعد");
-    if(fs.some(f=>!f.type.startsWith("image")))return alert("تحديد قبل / بعد للصور فقط");
+    if(!fs.length)return uiAlert("ارفع صورة لتحديد قبل / بعد");
+    if(fs.some(f=>!f.type.startsWith("image")))return uiAlert("تحديد قبل / بعد للصور فقط");
   }
   const wi=$("bawi")?.value||"";
   const bax={...(bat?{ba:bat,ba_ref:S.baSel||null}:{}),...(wi&&fs.length?{work_item_id:wi}:{})};
@@ -2425,7 +2504,7 @@ async function addE(){
   if(!rows.length)return render();
   const {error}=await sb.from("entries").insert(rows);
   if(error&&!fs.length&&isNetErr(error)){await qAdd({...base,body,bax,files:[]});return}
-  if(error)alert(/ba_ref|\bba\b|check constraint|work_item_id/i.test(error.message)?"ميزة الصور الجديدة غير مفعّلة في قاعدة البيانات بعد. شغّل ملفي photo-phases.sql و photo-work-link.sql في Supabase ثم أعد المحاولة.":error.message);
+  if(error)uiAlert(/ba_ref|\bba\b|check constraint|work_item_id/i.test(error.message)?"ميزة الصور الجديدة غير مفعّلة في قاعدة البيانات بعد. شغّل ملفي photo-phases.sql و photo-work-link.sql في Supabase ثم أعد المحاولة.":error.message);
   if(!error)logA("entry",`${(TABS.find(x=>x.k===S.tab)||{}).n||""}: ${fs.length?fs.length+" ملف":body.slice(0,60)}`);
   if(!error)S.baSel=null;
   await loadE();render();
@@ -2434,10 +2513,10 @@ async function addE(){
 function canDelMine(e){return e.kind==="issues"&&!!e.author_id&&!!S.user&&e.author_id===S.user.id}
 async function delE(id){
   const e=S.entries.find(x=>x.id===id);
-  if(!confirm(e&&e.kind==="issues"?"حذف هذا المعوق/الملاحظة نهائياً؟":"حذف؟"))return;
+  if(!(await uiConfirm(e&&e.kind==="issues"?"حذف هذا المعوق/الملاحظة نهائياً؟":"حذف؟")))return;
   const {data,error}=await sb.from("entries").delete().eq("id",id).select("id");
-  if(error)return alert(error.message);
-  if(!data||!data.length)return alert("ما تم الحذف: ما عندك صلاحية لحذف هذا العنصر.");
+  if(error)return uiAlert(error.message);
+  if(!data||!data.length)return uiAlert("ما تم الحذف: ما عندك صلاحية لحذف هذا العنصر.");
   logA("entry","حذف من "+((TABS.find(x=>x.k===S.tab)||{}).n||"")+": "+String((e&&e.body)||"").slice(0,40));
   if(e?.file_path)await sb.storage.from("media").remove([e.file_path]).catch(()=>{});
   await loadE();render();
@@ -2511,7 +2590,7 @@ function pgmAll(v){PGM.sel=new Set(v?PGM.list.map(e=>String(e.id)):[]);pgmDraw()
 function pgmMove(mode){
   const G=PGM;if(!G||!G.sel.size)return;
   const pos=Math.floor(+($("pgmpos")?.value))||0;
-  if(mode==="pos"&&pos<1)return alert("اكتب رقم الموضع المطلوب");
+  if(mode==="pos"&&pos<1)return uiAlert("اكتب رقم الموضع المطلوب");
   const order=[],groups=new Map(),gk=e=>G.k==="p"?"all":pgmMKey(e),isS=e=>G.sel.has(String(e.id));
   G.list.forEach(e=>{const k=gk(e);if(!groups.has(k)){groups.set(k,[]);order.push(k)}groups.get(k).push(e)});
   order.forEach(k=>{
@@ -2526,16 +2605,16 @@ function pgmMove(mode){
 }
 async function pgmPhase(){
   const G=PGM;if(!G||G.busy||!G.sel.size)return;
-  const v=$("pgmph").value;if(!v)return alert("اختر الحالة الجديدة أولاً");
+  const v=$("pgmph").value;if(!v)return uiAlert("اختر الحالة الجديدة أولاً");
   const ids=[...G.sel],val=v==="__none"?null:v,tb=G.k==="p"?"entries":"mnt_events",col=G.k==="p"?"ba":"phase",P=G.k==="p"?PHT:MPT;
   const name=val?P[val][0]:"صورة عادية";
-  if(!confirm("تغيير حالة "+ids.length+" صورة إلى «"+name+"»؟"))return;
+  if(!(await uiConfirm("تغيير حالة "+ids.length+" صورة إلى «"+name+"»؟")))return;
   G.busy=true;pgmDraw();
   const {data,error}=await sb.from(tb).update({[col]:val}).in("id",ids).select("id");
   G.busy=false;
   if(error||!data||data.length<ids.length){
     pgmDraw();
-    return alert((error?error.message:"تم تعديل "+(data?data.length:0)+" من "+ids.length+" فقط (قد لا تملك صلاحية تعديل بعض الصور).")+"\nإذا استمرت المشكلة: شغّل ملف photo-phases.sql في Supabase.");
+    return uiAlert((error?error.message:"تم تعديل "+(data?data.length:0)+" من "+ids.length+" فقط (قد لا تملك صلاحية تعديل بعض الصور).")+"\nإذا استمرت المشكلة: شغّل ملف photo-phases.sql في Supabase.");
   }
   G.list.forEach(e=>{if(G.sel.has(String(e.id)))e[col]=val});
   G.sel.clear();
@@ -2556,13 +2635,13 @@ async function pgmSave(){
     if(!err)part.forEach(([e,n])=>{e.sort_no=n;G.orig[e.id]=n});
   }
   G.busy=false;
-  if(err){pgmDraw();return alert("تعذر حفظ الترتيب: "+err+(/sort_no|column|schema cache/i.test(err)?"\nيلزم تشغيل ملف photo-order.sql في Supabase مرة واحدة.":""))}
+  if(err){pgmDraw();return uiAlert("تعذر حفظ الترتيب: "+err+(/sort_no|column|schema cache/i.test(err)?"\nيلزم تشغيل ملف photo-order.sql في Supabase مرة واحدة.":""))}
   G.dirty=false;pgmDraw();mToast("تم حفظ ترتيب الصور ✅");
   logA("entry","ترتيب الصور في التقرير");
 }
 async function pgmClose(){
   const G=PGM;if(!G)return;
-  if(G.dirty&&!confirm("لم تحفظ الترتيب الجديد. إغلاق بدون حفظ؟"))return;
+  if(G.dirty&&!(await uiConfirm("لم تحفظ الترتيب الجديد. إغلاق بدون حفظ؟")))return;
   if(G.k==="p"&&S.cur&&(S.tab==="media"||S.tab==="reports")){try{await loadE()}catch(e){}}
   S.modal=G.back||null;PGM=null;render();
 }
@@ -2582,7 +2661,7 @@ function projForm(p){
   <input list="pbl" autocomplete="off" id="mcn" placeholder="اسم موظف التنسيق مع المالك" value="${esc(p.coord_name)}"><input id="mcph" dir="ltr" inputmode="tel" placeholder="جوال موظف التنسيق مع رمز الدولة (9655XXXXXXX)" value="${esc(p.coord_phone)}">
   <label class="lbl">نوع المشروع</label><select id="mty"><option value="new" ${(!p.ptype||p.ptype==="new")?"selected":""}>إنشاء</option><option value="kiosk" ${p.ptype==="kiosk"?"selected":""}>كشك جاهز من المصنع</option><option value="reno" ${p.ptype==="reno"?"selected":""}>ترميم</option></select>
   <select id="ms">${stOpts(p.status)}</select>${["owner","pm"].includes(S.role)?`<label class="lbl" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="mhid" style="width:auto" ${p.hidden?"checked":""}> 🙈 إخفاء المشروع من الواجهة حتى يبدأ</label>`:""}
-  <label class="lbl">نسبة الإنجاز %</label><input id="mp" type="number" min="0" max="100" value="${clamp(p.progress)}">
+  <label class="lbl">نسبة الإنجاز %</label><input id="mp" type="number" min="0" max="100" value="${edit&&S.worksPid===p.id&&S.works.length?wCalc(S.works):clamp(p.progress)}" ${edit&&S.worksPid===p.id&&S.works.length?"disabled":""}>${edit&&S.worksPid===p.id&&S.works.length?'<div class="lbl">النسبة محسوبة تلقائياً من بنود الأعمال الموزونة ولا تُعدّل يدوياً.</div>':""}
   <label class="lbl">تاريخ البداية</label><input id="mb" type="date" value="${esc(p.start_date)}" onchange="calcDue()">
   <label class="lbl">مدة المشروع (بالأيام)</label><input id="mdays" type="number" min="1" placeholder="مثال: 120" value="${daysBetween(p.start_date,p.due)}" oninput="calcDue()">
   <label class="lbl">تاريخ التسليم (يُحسب تلقائياً من المدة، ويمكن تعديله)</label><input id="md" type="date" value="${esc(p.due)}" onchange="calcDays()">
@@ -2670,10 +2749,10 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closeImg()});
 const rndPass=()=>[...crypto.getRandomValues(new Uint8Array(8))].map(x=>"abcdefghjkmnpqrstuvwxyz23456789"[x%31]).join("");
 async function mkAccount(role){
   const user=$("au").value.trim().toLowerCase().replace(/[^a-z0-9._-]/g,""),pass=$("ap").value;
-  if(user.length<3)return alert("اسم المستخدم 3 أحرف أو أرقام إنجليزية على الأقل");
-  if(pass.length<6)return alert("كلمة المرور 6 أحرف على الأقل");
+  if(user.length<3)return uiAlert("اسم المستخدم 3 أحرف أو أرقام إنجليزية على الأقل");
+  if(pass.length<6)return uiAlert("كلمة المرور 6 أحرف على الأقل");
   $("ab").disabled=true;$("ab").textContent="جاري الإنشاء...";
-  const fail=m=>{alert(m);$("ab").disabled=false;$("ab").textContent="إنشاء الحساب"};
+  const fail=m=>{uiAlert(m);$("ab").disabled=false;$("ab").textContent="إنشاء الحساب"};
   const {data,error}=await sb2.auth.signUp({email:user+"@"+UD,password:pass});
   if(error)return fail(/already|registered/i.test(error.message)?"اسم المستخدم مستخدم، اختر غيره":error.message);
   const {error:e2}=role==="site"?await sb.rpc("create_site",{uid:data.user.id,nm:($("an")?.value.trim())||user,un:user}):await sb.rpc("create_member",{uid:data.user.id,new_role:role,pid:role==="contr"?S.cur:null});
@@ -2688,7 +2767,7 @@ const isMg=()=>["owner","mgmt"].includes(S.role),canRes=()=>["owner","pm","contr
 const obsBar=e=>e.resolved
   ?`<b style="color:var(--done)">● تم الحل</b>${canRes()?` <button class="sm" onclick="resolveE('${e.id}',false)">إعادة فتح</button>`:""}`
   :`<b style="color:var(--late)">● قيد الحل</b>${canRes()?` <button class="sm" onclick="resolveE('${e.id}',true)">تم الحل</button>`:""}`;
-async function setRes(id,v){const {error}=await sb.from("entries").update({resolved:v,resolved_at:v?new Date().toISOString():null}).eq("id",id);if(error)alert(error.message)}
+async function setRes(id,v){const {error}=await sb.from("entries").update({resolved:v,resolved_at:v?new Date().toISOString():null}).eq("id",id);if(error)uiAlert(error.message)}
 async function resolveE(id,v){await setRes(id,v);await loadE();if(isMg())await loadWelcome();render()}
 async function resolveW(id){await setRes(id,true);await loadWelcome();render()}
 async function loadWelcome(){
@@ -2761,11 +2840,11 @@ async function syncSM(){
   try{ await sb.from("projects").update({site_manager:v}).eq("id",S.cur); }catch(e){}
   const p=S.projects.find(x=>x.id===S.cur);if(p)p.site_manager=v;
 }
-async function addPS(){const u=$("pss").value;if(!u)return;const {error}=await sb.from("project_sites").insert({project_id:S.cur,user_id:u});if(error)return alert(error.message);await loadPS();await syncSM();render()}
+async function addPS(){const u=$("pss").value;if(!u)return;const {error}=await sb.from("project_sites").insert({project_id:S.cur,user_id:u});if(error)return uiAlert(error.message);await loadPS();await syncSM();render()}
 async function rmPS(u){await sb.from("project_sites").delete().eq("project_id",S.cur).eq("user_id",u);await loadPS();await syncSM();render()}
 
 /* ===== إدارة الحسابات وحذفها (المالك فقط) ===== */
-async function openUsers(){const {data,error}=await sb.rpc("list_users");if(error)return alert(error.message);S.users=data||[];modal("users")}
+async function openUsers(){const {data,error}=await sb.rpc("list_users");if(error)return uiAlert(error.message);S.users=data||[];modal("users")}
 function usersHtml(){
   const L=S.users||[];
   return `<div class="modal"><div class="box"><h3>الحسابات (${L.length})</h3>
@@ -2775,9 +2854,9 @@ function usersHtml(){
 }
 async function delUser(id){
   const u=(S.users||[]).find(x=>x.id===id);
-  if(!confirm("حذف الحساب «"+(u?.username||"")+"» نهائياً؟"))return;
+  if(!(await uiConfirm("حذف الحساب «"+(u?.username||"")+"» نهائياً؟")))return;
   const {error}=await sb.rpc("delete_user",{uid:id});
-  if(error)return alert(error.message);
+  if(error)return uiAlert(error.message);
   await openUsers();
 }
 

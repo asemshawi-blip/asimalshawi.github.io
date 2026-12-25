@@ -141,7 +141,7 @@ function saveBlob(blob,name){
   const u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);
 }
 window.gPdf=async function(){
-  if(G.busy)return;const C=G.C,P=pages(C);if(!P.length)return alert("لا توجد صفحات");
+  if(G.busy)return;const C=G.C,P=pages(C);if(!P.length)return uiAlert("لا توجد صفحات");
   G.busy=true;msg("تحميل المكتبات…");let root;
   try{
     await loadLib("html2canvas.min.js?v=22");await loadLib("jspdf.umd.min.js");
@@ -162,7 +162,7 @@ window.gPdf=async function(){
       pg.remove();
     }
     msg("حفظ الملف…");saveBlob(doc.output("blob"),fname()+".pdf");msg("تم إنشاء PDF ✔ ("+P.length+" صفحة)");
-  }catch(e){msg("");alert("تعذر إنشاء PDF: "+(e.message||e))}
+  }catch(e){msg("");uiAlert("تعذر إنشاء PDF: "+(e.message||e))}
   finally{if(root)root.remove();G.busy=false}
 };
 window.gPrint=function(){
@@ -170,7 +170,7 @@ window.gPrint=function(){
   const h=`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${E(fname())}</title><link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet"><style>${css(C)}@page{size:A4;margin:0}html,body{margin:0;padding:0}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}.gpg{page-break-after:always;break-after:page}.gpg:last-child{page-break-after:auto}</style></head><body>${P.join("")}</body></html>`;
   const f=document.createElement("iframe");f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0";document.body.appendChild(f);
   const d=f.contentWindow.document;d.open();d.write(h);d.close();
-  setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(e){alert("تعذر فتح الطباعة")}setTimeout(()=>f.remove(),90000)},1200);
+  setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(e){uiAlert("تعذر فتح الطباعة")}setTimeout(()=>f.remove(),90000)},1200);
 };
 
 /* ---------- معالجات الواجهة ---------- */
@@ -181,13 +181,13 @@ window.gCap=(i,j,v)=>{const p=G.C.blocks[i]&&G.C.blocks[i].photos[j];if(p){p.cap
 window.G_open=(k,v)=>{G.open[k]=!!v};
 window.gTheme=n=>{Object.assign(G.C,THEMES[n]);gRender()};
 window.gAdd=t=>{G.C.blocks.push(t==="text"?{t:"text",name:"",body:""}:newPh());gRender()};
-window.gDel=i=>{if(!confirm("حذف هذه المجموعة بكل صورها؟"))return;G.C.blocks.splice(i,1);G.imp=null;gRender()};
+window.gDel=async i=>{if(!(await uiConfirm("حذف هذه المجموعة بكل صورها؟")))return;G.C.blocks.splice(i,1);G.imp=null;gRender()};
 window.gDup=i=>{const b=G.C.blocks[i];G.C.blocks.splice(i+1,0,JSON.parse(JSON.stringify(b)));gRender()};
 window.gMv=(i,d)=>{const L=G.C.blocks,j=i+d;if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]];G.imp=null;gRender()};
 window.gPm=(i,j,d)=>{const L=G.C.blocks[i].photos,t=j+d;if(t<0||t>=L.length)return;[L[j],L[t]]=[L[t],L[j]];gRender()};
 window.gPd=(i,j)=>{G.C.blocks[i].photos.splice(j,1);gRender()};
-window.gReset=()=>{if(!confirm("إعادة ضبط كل الإعدادات والصور؟"))return;G.C=DEF();G.C.blocks=[newPh()];G.imp=null;gRender()};
-window.gLogo=async f=>{if(!f)return;try{G.C.logo=await cmp(f,600,0,true);gRender()}catch(e){alert("تعذر قراءة الشعار")}};
+window.gReset=async()=>{if(!(await uiConfirm("إعادة ضبط كل الإعدادات والصور؟")))return;G.C=DEF();G.C.blocks=[newPh()];G.imp=null;gRender()};
+window.gLogo=async f=>{if(!f)return;try{G.C.logo=await cmp(f,600,0,true);gRender()}catch(e){uiAlert("تعذر قراءة الشعار")}};
 window.gLogoClear=()=>{G.C.logo=null;gRender()};
 window.gAddPh=async(i,files)=>{
   const b=G.C.blocks[i];if(!b||!files||!files.length)return;const L=[...files];
@@ -204,14 +204,14 @@ window.gImpLoad=async pid=>{
     const {data,error}=await sb.from("entries").select("id,file_path,file_type,body").eq("project_id",pid).eq("kind","media").not("file_path","is",null).order("created_at",{ascending:true}).limit(300);
     if(error)throw error;const L=(data||[]).filter(e=>(e.file_type||"").startsWith("image"));
     await sign(L.map(e=>e.file_path));G.imp.list=L;
-  }catch(e){alert("تعذر تحميل صور المشروع: "+(e.message||e));G.imp.list=[]}
+  }catch(e){uiAlert("تعذر تحميل صور المشروع: "+(e.message||e));G.imp.list=[]}
   gRender();
 };
 window.gImpSel=(id,v)=>{if(G.imp)G.imp.sel[id]=!!v};
 window.gImpAll=v=>{if(G.imp&&G.imp.list){G.imp.list.forEach(e=>G.imp.sel[e.id]=!!v);gRender()}};
 window.gImpAdd=async()=>{
   const im=G.imp;if(!im||!im.list)return;const b=G.C.blocks[im.i],L=im.list.filter(e=>im.sel[e.id]);
-  if(!L.length)return alert("حدد صورة واحدة على الأقل");
+  if(!L.length)return uiAlert("حدد صورة واحدة على الأقل");
   for(let n=0;n<L.length;n++){
     msg(`جلب الصورة ${n+1} من ${L.length}…`);
     try{const r=await fetch(S.urls[L[n].file_path]);if(!r.ok)throw 0;const bl=await r.blob(),c=await cmp(bl,1600,.82);b.photos.push({...c,cap:String(L[n].body||"").slice(0,60)})}catch(e){}
